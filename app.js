@@ -1,7 +1,8 @@
 /* Buck Book: a deer and turkey hunt log for one hunter on an iPhone.
    No build step: plain JavaScript that runs straight in Safari. Everything is saved on the phone
-   (IndexedDB), never sent anywhere. This first version is the Hunt screen (pick a stand, count what
-   you saw, log the wind, sky, weather and deer behavior) plus a History list.
+   (IndexedDB). The only thing that ever leaves the phone is a weather lookup: the land's rough spot
+   (rounded to about 10 km) and the hunt's date go to Open-Meteo, a free weather service.
+   Tabs: Map (home), Hunt (the log for one sit), History, Season (the season's tallies).
    PRIVACY: this file is published on a public website. It must never contain the real property,
    stand names or coordinates; those reach the phone by import or are typed in on the phone. */
 (async () => {
@@ -131,6 +132,32 @@ function sawLine(counts) {
   return parts.join(" · ");
 }
 const dirName = deg => DIRS[Math.round(((deg % 360) + 360) % 360 / 22.5) % 16];
+const DIRS8 = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+const dirName8 = deg => DIRS8[Math.round(((deg % 360) + 360) % 360 / 45) % 8];
+const localDay = ms => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const fmtDay = ms => new Date(ms).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
+const fmtTime = ms => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+/* A hunting season runs 1 August to 31 July, so a deer season that crosses New Year (and the spring turkey
+   season after it) counts as one season, named like "2026–27". The key is the year it starts. */
+const seasonKey = ms => { const d = new Date(ms); return d.getMonth() >= 7 ? d.getFullYear() : d.getFullYear() - 1; };
+const seasonName = y => `${y}–${String((y + 1) % 100).padStart(2, "0")}`;
+
+/* harvests: one record per animal taken on a sit */
+function harvestLine(hv) {
+  const a = ANIMALS.find(x => x.k === hv.a) || ANIMALS[0];
+  const what = hv.a === "buck" && hv.points ? `${hv.points}-point buck` : a.one;
+  return [what[0].toUpperCase() + what.slice(1), hv.weight ? hv.weight + " lb" : "", hv.at ? fmtTime(hv.at) : ""].filter(Boolean).join(" · ");
+}
+const harvestsLine = list => (list || []).map(harvestLine).join("; ");
+
+/* weather: the hand-set temperature wins; the downloaded one fills in when none was set */
+const huntTemp = h => h.tempF != null ? h.tempF : h.wx && h.wx.tempF != null ? h.wx.tempF : null;
+const TREND = { rising: "rising", falling: "falling", steady: "steady" };
+function wxShort(wx) {
+  if (!wx) return "";
+  return [wx.pressureIn != null ? `${wx.pressureIn.toFixed(2)} inHg${wx.trend ? " " + wx.trend : ""}` : "", wx.windMph != null ? `${wx.windMph} mph wind` : ""].filter(Boolean).join(" · ");
+}
 
 /* Moon phase, worked out on the phone with no signal: days since a known new moon
    (6 Jan 2000, 18:14 UTC) divided by the 29.53-day lunar cycle. Good to about half a day. */
@@ -149,12 +176,14 @@ const standName = id => id === ON_FOOT.id ? ON_FOOT.name : (stands.find(s => s.i
 /* ---------- the hunt being logged ("draft") ----------
    Kept on the phone after every tap, so closing the app halfway through a sit loses nothing.
    "Save hunt" turns it into a saved hunt and starts a fresh one. */
-const blank = () => ({ id: null, standId: lastStand, startedAt: null, counts: { buck: 0, doe: 0, coyote: 0, turkey: 0 }, windDir: null, tempF: null, sky: null, wind: null, precip: null, behavior: [], notes: "", pins: [] });
+const blank = () => ({ id: null, standId: lastStand, startedAt: null, counts: { buck: 0, doe: 0, coyote: 0, turkey: 0 }, windDir: null, tempF: null, sky: null, wind: null, precip: null, behavior: [], notes: "", pins: [], harvests: [] });
 let lastStand = (await kvGet("lastStand").catch(() => null)) || null;
 let draft = (await kvGet("draft").catch(() => null)) || blank();
 if (!Array.isArray(draft.pins)) draft.pins = []; // drafts saved before pins existed
+if (!Array.isArray(draft.harvests)) draft.harvests = []; // ...or before harvests existed
 let stash = (await kvGet("draftStash").catch(() => null)) || null; // the unsaved hunt, set aside while a saved one is edited
-const hasData = d => !!(d && (Object.values(d.counts || {}).some(n => n > 0) || d.windDir != null || d.tempF != null || d.sky || d.wind || d.precip || (d.behavior || []).length || (d.notes || "").trim() || (d.pins || []).length));
+const hasData = d => !!(d && (Object.values(d.counts || {}).some(n => n > 0) || d.windDir != null || d.tempF != null || d.sky || d.wind || d.precip || (d.behavior || []).length || (d.notes || "").trim() || (d.pins || []).length || (d.harvests || []).length));
+let lastBackup = (await kvGet("lastBackup").catch(() => null)) || null; // when a backup file was last saved
 let draftT;
 function changed() {
   if (!draft.startedAt) draft.startedAt = Date.now(); // the sit "starts" at the first tap, not when the screen opened
@@ -225,8 +254,62 @@ function wireRow(el, field, multi) {
 wireRow($("#skyRow"), "sky", false); wireRow($("#windRow"), "wind", false); wireRow($("#precipRow"), "precip", false); wireRow($("#behRow"), "behavior", true);
 
 function renderWx() {
-  const m = moonOf(draft.startedAt || Date.now());
-  $("#wxAuto").innerHTML = `<span><b>Moon:</b> ${m.name}, ${m.lit}% lit (worked out on the phone)</span>`;
+  const m = moonOf(draft.startedAt || Date.now()), saved = draft.id ? hunts.find(h => h.id === draft.id) : null;
+  const wx = saved && saved.wx && saved.startedAt === draft.startedAt ? saved.wx : null;
+  const auto = wx ? `<span><b>Weather on file:</b> ${wx.tempF != null ? wx.tempF + "°F · " : ""}${esc(wxShort(wx))}${wx.humidity != null ? ` · ${wx.humidity}% humidity` : ""}</span>`
+    : `<span><b>Weather:</b> temperature, pressure, humidity and wind speed fill in on their own after you save, ${LAND ? "once the phone has signal" : "once the land map is loaded and the phone has signal"}.</span>`;
+  $("#wxAuto").innerHTML = auto + `<span><b>Moon:</b> ${m.name}, ${m.lit}% lit (worked out on the phone)</span>`;
+}
+
+/* harvest card on the Hunt screen */
+function renderHarvests() {
+  const list = draft.harvests || [];
+  $("#harvLine").textContent = list.length ? `${list.length} this sit` : "none this sit";
+  $("#harvList").innerHTML = list.map(hv => `<button type="button" class="harv" data-hid="${esc(hv.id)}"><b>${esc(harvestLine(hv))}</b>${hv.note ? `<span>${esc(hv.note)}</span>` : ""}<em>Edit</em></button>`).join("");
+  $("#harvBtnText").textContent = list.length ? "I got another one" : "I got one";
+}
+$("#harvBtn").addEventListener("click", () => openHarvest(null));
+$("#harvList").addEventListener("click", e => { const b = e.target.closest(".harv"); if (b) openHarvest(b.dataset.hid); });
+function openHarvest(hid) {
+  const old = hid ? (draft.harvests || []).find(x => x.id === hid) : null;
+  let a = old ? old.a : "buck";
+  const at = old && old.at ? old.at : Date.now(), t = new Date(at);
+  const sh = sheet(`<div class="sheet-head"><div class="grab"></div><h3>${old ? "Edit harvest" : "I got one"}</h3><div class="sub">Saved with this hunt when you tap Save hunt.</div></div>
+    <div class="sheet-body">
+      <div class="chips nopad" id="hvA">${ANIMALS.map(x => `<button type="button" class="chip" data-k="${x.k}" aria-pressed="${x.k === a}">${esc(x.t)}</button>`).join("")}</div>
+      <div class="hvgrid">
+        <label>Time<input type="time" id="hvTime" value="${pad(t.getHours())}:${pad(t.getMinutes())}"></label>
+        <label id="hvPtsBox">Points<input type="number" id="hvPts" inputmode="numeric" min="0" max="40" step="1" placeholder="e.g. 8" value="${old && old.points ? old.points : ""}"></label>
+        <label>Weight (lb)<input type="number" id="hvWt" inputmode="decimal" min="0" max="500" step="0.5" placeholder="optional" value="${old && old.weight ? old.weight : ""}"></label>
+      </div>
+      <label class="hvnote">Note<input type="text" id="hvNote" maxlength="200" placeholder="Shot distance, where it ran, beard length…" value="${esc(old ? old.note || "" : "")}"></label>
+    </div>
+    <div class="sheet-foot${old ? " three" : ""}">${old ? '<button type="button" class="btn del" data-a="rm">Remove</button>' : ""}<button type="button" class="btn btn-ghost" data-a="close">Cancel</button><button type="button" class="btn btn-save" data-a="save">${old ? "Save" : "Add harvest"}</button></div>`);
+  const pts = () => { sh.querySelector("#hvPtsBox").hidden = a !== "buck"; };
+  pts();
+  sh.addEventListener("click", async e => {
+    const c = e.target.closest("#hvA .chip");
+    if (c) { a = c.dataset.k; sh.querySelectorAll("#hvA .chip").forEach(x => x.setAttribute("aria-pressed", x === c)); pts(); return; }
+    const act = e.target.closest("[data-a]")?.dataset.a; if (!act) return;
+    if (act === "close") return closeSheet();
+    if (act === "rm") {
+      if (!(await ask("Remove this harvest from the hunt?", "Remove", true))) return;
+      draft.harvests = draft.harvests.filter(x => x.id !== hid); closeSheet(); changed(); renderHarvests(); return;
+    }
+    // the time box holds just a time: put it on the sit's day (or today, before the sit has started)
+    const [hh, mm] = (sh.querySelector("#hvTime").value || "").split(":").map(Number), day = new Date(draft.startedAt || Date.now());
+    const when = isFinite(hh) && isFinite(mm) ? new Date(day.getFullYear(), day.getMonth(), day.getDate(), hh, mm).getTime() : Date.now();
+    const p = Math.round(Number(sh.querySelector("#hvPts").value)), w = Number(sh.querySelector("#hvWt").value);
+    const hv = { id: old ? old.id : newId(), a, at: when };
+    if (a === "buck" && p > 0 && p <= 40) hv.points = p;
+    if (w > 0 && w <= 500) hv.weight = Math.round(w * 2) / 2;
+    const note = sh.querySelector("#hvNote").value.trim(); if (note) hv.note = note.slice(0, 200);
+    draft.harvests = old ? draft.harvests.map(x => x.id === hid ? hv : x) : [...(draft.harvests || []), hv];
+    const n = draft.harvests.filter(x => x.a === a).length;
+    if ((draft.counts[a] || 0) < n) draft.counts[a] = n; // an animal you took is one you saw
+    closeSheet(); changed(); renderHarvests(); renderCounters();
+    if (!old) toast("Harvest added. Tap Save hunt when you're done.");
+  });
 }
 $("#notes").addEventListener("input", e => { draft.notes = e.target.value; changed(); });
 
@@ -338,11 +421,10 @@ ttape.addEventListener("keydown", e => {
 });
 
 /* ---------- status line, saving ---------- */
-function seasonYear() { return new Date().getFullYear(); }
 function renderStatus() {
-  const y = seasonYear(), inYear = hunts.filter(h => new Date(h.startedAt).getFullYear() === y);
+  const y = seasonKey(Date.now()), inYear = hunts.filter(h => seasonKey(h.startedAt) === y);
   const bucks = inYear.reduce((n, h) => n + (h.counts?.buck || 0), 0);
-  $("#seasonLine").textContent = `${y} · ${inYear.length} ${inYear.length === 1 ? "hunt" : "hunts"} · ${bucks} ${bucks === 1 ? "buck" : "bucks"} seen`;
+  $("#seasonLine").textContent = `${seasonName(y)} · ${inYear.length} ${inYear.length === 1 ? "hunt" : "hunts"} · ${bucks} ${bucks === 1 ? "buck" : "bucks"} seen`;
   const pill = $("#savedPill"), d = hasData(draft);
   pill.classList.toggle("draft", d);
   $("#savedText").textContent = draft.id ? "Editing" : d ? "In progress" : MEM ? "Not saving" : "Saved on phone";
@@ -358,10 +440,10 @@ function renderForm() {
   $("#notes").value = draft.notes || "";
   userTape = false; setTape(draft.windDir ?? 0); readTape();
   userTemp = false; setTemp(draft.tempF ?? TSTART); readTemp();
-  renderWx(); renderPinLine(); renderStatus();
+  renderWx(); renderPinLine(); renderHarvests(); renderStatus();
 }
 
-const HUNT_FIELDS = ["id", "standId", "standName", "startedAt", "counts", "windDir", "tempF", "sky", "wind", "precip", "behavior", "notes", "pins", "moon", "createdAt", "updatedAt", "v"];
+const HUNT_FIELDS = ["id", "standId", "standName", "startedAt", "counts", "windDir", "tempF", "sky", "wind", "precip", "behavior", "notes", "pins", "harvests", "moon", "wx", "createdAt", "updatedAt", "v"];
 $("#saveBtn").addEventListener("click", async () => {
   if (!draft.standId || !standName(draft.standId)) {
     toast(stands.length ? "Pick the stand you're in first" : "Add your stand first (or pick On foot)");
@@ -370,8 +452,9 @@ $("#saveBtn").addEventListener("click", async () => {
   const now = Date.now(), old = draft.id ? hunts.find(h => h.id === draft.id) : null;
   const h = { ...draft, id: draft.id || newId(), standName: standName(draft.standId), startedAt: draft.startedAt || now,
     counts: { ...draft.counts }, behavior: [...draft.behavior], notes: (draft.notes || "").trim(), pins: (draft.pins || []).map(p => ({ ...p })),
-    createdAt: old ? old.createdAt : now, updatedAt: now, v: 1 };
+    harvests: (draft.harvests || []).map(x => ({ ...x })), createdAt: old ? old.createdAt : now, updatedAt: now, v: 1 };
   h.moon = moonOf(h.startedAt);
+  delete h.wx; if (old && old.wx && old.startedAt === h.startedAt) h.wx = old.wx; // weather is for the sit's hour: a new time means a fresh lookup
   const rec = {}; HUNT_FIELDS.forEach(f => { if (h[f] !== undefined) rec[f] = h[f]; });
   if (!(await put("hunts", rec))) return;
   hunts = hunts.filter(x => x.id !== rec.id); hunts.push(rec);
@@ -381,6 +464,7 @@ $("#saveBtn").addEventListener("click", async () => {
   kvSet("draft", draft);
   renderForm(); renderList(); $("#viewHunt").scrollTo({ top: 0 });
   if (LAND) showTab("map");
+  fillWeather();
 });
 $("#clearBtn").addEventListener("click", async () => {
   if (draft.id) return cancelEdit();
@@ -392,27 +476,44 @@ $("#editCancel").addEventListener("click", cancelEdit);
 
 /* ---------- History ---------- */
 function huntLine2(h) {
-  return [h.tempF != null ? h.tempF + "°F" : "", h.windDir != null ? "Wind " + dirName(h.windDir) : "", label(WIND, h.wind), label(SKY, h.sky), h.precip && h.precip !== "dry" ? label(PRECIP, h.precip) : "",
+  const t = huntTemp(h);
+  return [t != null ? t + "°F" : "", h.windDir != null ? "Wind " + dirName(h.windDir) : "", label(WIND, h.wind), label(SKY, h.sky), h.precip && h.precip !== "dry" ? label(PRECIP, h.precip) : "",
+    h.wx && h.wx.pressureIn != null ? `${h.wx.pressureIn.toFixed(2)} inHg${h.wx.trend ? " " + h.wx.trend : ""}` : "",
     (h.behavior || []).map(k => label(BEHAVIOR, k)).join(", ")].filter(Boolean).join(" · ");
 }
+// show the backup reminder when hunts exist and there's never been a backup, or the last one is 2+ weeks old and out of date
+const backupDue = () => hunts.length > 0 && (!lastBackup || (Date.now() - lastBackup > 14 * 864e5 && hunts.some(h => (h.updatedAt || 0) > lastBackup)));
 function renderList() {
   const v = $("#viewList"), list = [...hunts].sort((a, b) => b.startedAt - a.startedAt);
-  if (!list.length) { v.innerHTML = `<div class="listtop"><b>History</b></div><div class="listempty">No hunts saved yet. Log your first sit on the Hunt tab.</div>`; return; }
-  v.innerHTML = `<div class="listtop"><b>History</b><small>${list.length} ${list.length === 1 ? "hunt" : "hunts"}</small></div>` + list.map(h => {
-    const s = sawLine(h.counts || {});
+  const top = `<div class="listtop"><b>History</b>${list.length ? `<small>${list.length} ${list.length === 1 ? "hunt" : "hunts"}</small>` : ""}<button type="button" class="linkbtn" data-a="backup">Backup</button></div>`;
+  const due = backupDue() ? `<div class="backupnag"><span><b>${lastBackup ? "Time for a fresh backup" : "Back up your hunts"}</b>They're saved only on this phone. A backup file in Files keeps them safe if the phone is lost or cleared.</span><button type="button" class="btn btn-save mini" data-a="backup">Back up now</button></div>` : "";
+  if (!list.length) { v.innerHTML = top + `<div class="listempty">No hunts saved yet. Log your first sit on the Hunt tab.</div>`; return; }
+  v.innerHTML = top + due + list.map(h => {
+    const s = sawLine(h.counts || {}), hv = (h.harvests || []).length ? `<span class="htag">Harvest: ${esc(harvestsLine(h.harvests))}</span>` : "";
     return `<button type="button" class="hitem" data-id="${esc(h.id)}"><span class="r1"><b>${esc(standName(h.standId) || h.standName)}</b><time>${esc(fmtWhen(h.startedAt))}</time></span>
-      <span class="saw${s ? "" : " none"}">${esc(s || "Nothing seen")}</span>${huntLine2(h) ? `<span class="l2">${esc(huntLine2(h))}</span>` : ""}</button>`;
+      <span class="saw${s ? "" : " none"}">${esc(s || "Nothing seen")}</span>${hv}${huntLine2(h) ? `<span class="l2">${esc(huntLine2(h))}</span>` : ""}</button>`;
   }).join("");
 }
-$("#viewList").addEventListener("click", e => { const b = e.target.closest(".hitem"); if (!b) return; if (LAND) showHuntOnMap(b.dataset.id); else openHunt(b.dataset.id); });
+$("#viewList").addEventListener("click", e => {
+  if (e.target.closest('[data-a="backup"]')) return openBackup();
+  const b = e.target.closest(".hitem"); if (!b) return; if (LAND) showHuntOnMap(b.dataset.id); else openHunt(b.dataset.id);
+});
 
+function wxRows(h, row) {
+  const w = h.wx; if (!w) return "";
+  return row("Pressure", w.pressureIn != null ? `${w.pressureIn.toFixed(2)} inHg${w.trend ? ", " + w.trend : ""}` : "") + row("Humidity", w.humidity != null ? w.humidity + "%" : "")
+    + row("Wind speed", w.windMph != null ? `${w.windMph} mph${w.gustMph ? `, gusts ${w.gustMph}` : ""}${w.windDir != null ? " from the " + dirName(w.windDir) : ""}` : "")
+    + row("Cloud cover", w.cloud != null ? w.cloud + "%" : "") + row("Rain/snow", w.precipIn > 0 ? w.precipIn + " in that hour" : "");
+}
 function openHunt(id) {
   const h = hunts.find(x => x.id === id); if (!h) return;
   const row = (k, v) => v ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : "";
+  const t = huntTemp(h), tNote = h.tempF != null ? (h.wx && h.wx.tempF != null && h.wx.tempF !== h.tempF ? ` (set by hand; weather service said ${h.wx.tempF}°F)` : "") : " (weather service)";
   const sh = sheet(`<div class="sheet-head"><div class="grab"></div><h3>${esc(standName(h.standId) || h.standName)}</h3><div class="sub">${esc(fmtWhen(h.startedAt))} · ${esc(sitPart(h.startedAt))}</div></div>
-    <div class="sheet-body"><dl class="kv">${row("Saw", sawLine(h.counts || {}) || "Nothing")}${row("Temperature", h.tempF != null ? h.tempF + "°F" : "")}${row("Wind from", h.windDir != null ? dirName(h.windDir) : "")}${row("Wind", label(WIND, h.wind))}
-      ${row("Sky", label(SKY, h.sky))}${row("Precip", label(PRECIP, h.precip))}${row("Behavior", (h.behavior || []).map(k => label(BEHAVIOR, k)).join(", "))}
-      ${row("Moon", h.moon ? `${h.moon.name}, ${h.moon.lit}% lit` : "")}${row("Notes", h.notes)}</dl></div>
+    <div class="sheet-body"><dl class="kv">${row("Saw", sawLine(h.counts || {}) || "Nothing")}${row("Harvest", harvestsLine(h.harvests))}${row("Temperature", t != null ? t + "°F" + tNote : "")}${row("Wind from", h.windDir != null ? dirName(h.windDir) : "")}${row("Wind", label(WIND, h.wind))}
+      ${row("Sky", label(SKY, h.sky))}${row("Precip", label(PRECIP, h.precip))}${wxRows(h, row)}${row("Behavior", (h.behavior || []).map(k => label(BEHAVIOR, k)).join(", "))}
+      ${row("Moon", h.moon ? `${h.moon.name}, ${h.moon.lit}% lit` : "")}${row("Notes", h.notes)}</dl>
+      ${h.wx ? `<p class="muted">Pressure, humidity, wind speed and cloud cover come from Open-Meteo for the hour nearest the start of the sit, for the area around the land (about 10 km).</p>` : LAND ? `<p class="muted">Weather for this hunt fills in the next time the phone has signal.</p>` : ""}</div>
     <div class="sheet-foot three"><button type="button" class="btn del" data-a="del">Delete</button><button type="button" class="btn btn-ghost" data-a="close">Close</button><button type="button" class="btn btn-save" data-a="edit">Edit</button></div>`);
   sh.addEventListener("click", async e => {
     const a = e.target.closest("[data-a]")?.dataset.a; if (!a) return;
@@ -431,7 +532,7 @@ async function deleteHunt(h) {
 function editHunt(h) {
   if (!draft.id) { stash = hasData(draft) ? draft : null; if (stash) kvSet("draftStash", stash); }
   draft = { id: h.id, standId: h.standId, startedAt: h.startedAt, counts: { buck: 0, doe: 0, coyote: 0, turkey: 0, ...h.counts }, windDir: h.windDir ?? null, tempF: h.tempF ?? null,
-    sky: h.sky || null, wind: h.wind || null, precip: h.precip || null, behavior: [...(h.behavior || [])], notes: h.notes || "", pins: (h.pins || []).map(p => ({ ...p })) };
+    sky: h.sky || null, wind: h.wind || null, precip: h.precip || null, behavior: [...(h.behavior || [])], notes: h.notes || "", pins: (h.pins || []).map(p => ({ ...p })), harvests: (h.harvests || []).map(x => ({ ...x })) };
   kvSet("draft", draft); showTab("hunt"); renderForm(); $("#viewHunt").scrollTo({ top: 0 });
 }
 
@@ -637,7 +738,7 @@ function showHuntOnMap(id) {
   const s = sawLine(h.counts || {}), l2 = huntLine2(h), card = $("#mapCard");
   card.innerHTML = `<button type="button" class="x" data-a="close" aria-label="Close">&times;</button>
     <b class="mc-t">${esc(standName(h.standId) || h.standName)}</b><span class="mc-when">${esc(fmtWhen(h.startedAt))} · ${esc(sitPart(h.startedAt))}</span>
-    <span class="mc-saw${s ? "" : " none"}">${esc(s || "Nothing seen")}</span>${l2 ? `<span class="mc-l2">${esc(l2)}</span>` : ""}
+    <span class="mc-saw${s ? "" : " none"}">${esc(s || "Nothing seen")}</span>${(h.harvests || []).length ? `<span class="htag">Harvest: ${esc(harvestsLine(h.harvests))}</span>` : ""}${l2 ? `<span class="mc-l2">${esc(l2)}</span>` : ""}
     ${h.notes ? `<span class="mc-notes">${esc(h.notes)}</span>` : ""}<span class="mc-pins">${esc((h.pins || []).length ? pinCountLine(h.pins) : "No pins dropped on this hunt")}</span>
     <div class="mc-btns"><button type="button" class="btn del mini" data-a="del">Delete</button><button type="button" class="btn btn-save mini" data-a="edit">Edit</button></div>`;
   card.hidden = false;
@@ -754,6 +855,7 @@ $("#pinBtn").addEventListener("click", enterPinMode);
 
 /* loading the land file */
 $("#landLoad").addEventListener("click", () => $("#landFile").click());
+$("#landRestore").addEventListener("click", () => $("#backupFile").click()); // a new or reset phone: one backup file brings back the map and every hunt
 $("#landFile").addEventListener("change", async e => {
   const f = e.target.files && e.target.files[0]; e.target.value = ""; if (!f) return;
   try { await importLand(JSON.parse(await f.text())); }
@@ -788,15 +890,258 @@ async function importLand(o) {
     svg: o.svg, aerial: cleanAerial(o.aerial), loadedAt: now };
   await kvSet("land", LAND);
   view = { x: 0, y: 0, w: LAND.frame.w, h: LAND.frame.h };
-  renderMap(); showTab("map"); renderStands(); renderPinLine(); renderList();
+  renderMap(); showTab("map"); renderStands(); renderPinLine(); renderWx(); renderList();
   toast(`Land map loaded · ${keys.size} ${keys.size === 1 ? "stand" : "stands"}`);
+  fillWeather();
 }
 $("#mapMenu").addEventListener("click", () => {
   const n = stands.filter(s => s.x != null).length;
   const sh = sheet(`<div class="sheet-head"><div class="grab"></div><h3>Land map</h3><div class="sub">${esc(LAND.name)} · ${n} ${n === 1 ? "stand" : "stands"} on the map${LAND.builtAt ? " · made " + esc(LAND.builtAt) : ""}</div></div>
-    <div class="sheet-body">${LAND.aerial ? `<p class="muted">Photo view: ${esc(LAND.aerial.src || "aerial photo")} imagery, packed into the map file.</p>` : ""}<p class="muted">The map is stored on this phone only; nothing about the land is sent anywhere. When you're sent an updated map (new or moved stands), load it here. Your saved hunts aren't touched.</p></div>
+    <div class="sheet-body">${LAND.aerial ? `<p class="muted">Photo view: ${esc(LAND.aerial.src || "aerial photo")} imagery, packed into the map file.</p>` : ""}<p class="muted">The map is stored on this phone only. The one thing sent anywhere is a rough spot (rounded to about 10 km) for looking up each hunt's weather. When you're sent an updated map (new or moved stands), load it here. Your saved hunts aren't touched.</p></div>
     <div class="sheet-foot"><button type="button" class="btn btn-ghost" data-a="close">Close</button><button type="button" class="btn btn-save" data-a="replace">Load a new land map</button></div>`);
   sh.addEventListener("click", e => { const a = e.target.closest("[data-a]")?.dataset.a; if (a === "close") closeSheet(); if (a === "replace") { closeSheet(); $("#landFile").click(); } });
+});
+
+/* ---------- automatic weather (Open-Meteo) ----------
+   After a hunt is saved, and whenever the phone gets signal, each hunt without weather gets the hour nearest
+   the start of the sit: temperature, pressure (and whether it was rising or falling over the 3 hours before),
+   humidity, wind speed and gusts, cloud cover and rain/snow. Open-Meteo is free and needs no account.
+   What's sent: the middle of the land map rounded to 0.1 degree (about 10 km) and the date. Nothing else.
+   Hunts from the last ~80 days use the forecast service (which keeps about 3 months of past hours);
+   older ones use the archive service. Tested against both on 2026-12-02. */
+const WX_VARS = "temperature_2m,relative_humidity_2m,pressure_msl,wind_speed_10m,wind_gusts_10m,wind_direction_10m,cloud_cover,precipitation";
+function wxSpot() {
+  if (!LAND) return null;
+  const ll = toLatLon(LAND.frame.w / 2, LAND.frame.h / 2); if (!ll) return null;
+  return [Math.round(ll[0] * 10) / 10, Math.round(ll[1] * 10) / 10];
+}
+const utcDay = ms => new Date(ms).toISOString().slice(0, 10);
+async function fetchWx(h) {
+  const spot = wxSpot(), t = h.startedAt; if (!spot || !(t > 0)) return null;
+  const recent = Date.now() - t < 80 * 864e5;
+  const host = recent ? "https://api.open-meteo.com/v1/forecast" : "https://archive-api.open-meteo.com/v1/archive";
+  const url = `${host}?latitude=${spot[0]}&longitude=${spot[1]}&hourly=${WX_VARS}&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch`
+    + `&timeformat=unixtime&timezone=UTC&start_date=${utcDay(t - 4 * 3600e3)}&end_date=${utcDay(t)}`; // from 4 hours before, for the pressure trend
+  const r = await fetch(url, { cache: "no-store" });
+  if (!r.ok) { const e = new Error("weather " + r.status); e.soft = r.status === 400; throw e; } // 400: a date the service can't answer
+  const H = (await r.json()).hourly; if (!H || !Array.isArray(H.time) || !H.time.length) return null;
+  let i = 0; H.time.forEach((s, j) => { if (Math.abs(s * 1000 - t) < Math.abs(H.time[i] * 1000 - t)) i = j; });
+  if (Math.abs(H.time[i] * 1000 - t) > 90 * 60e3) return null;
+  const v = k => Array.isArray(H[k]) && typeof H[k][i] === "number" ? H[k][i] : null;
+  if (v("temperature_2m") == null) return null; // the archive runs a few days behind
+  const p = v("pressure_msl"), p3 = i >= 3 && Array.isArray(H.pressure_msl) && typeof H.pressure_msl[i - 3] === "number" ? H.pressure_msl[i - 3] : null;
+  const wx = { tempF: Math.round(v("temperature_2m")), humidity: v("relative_humidity_2m") != null ? Math.round(v("relative_humidity_2m")) : null,
+    pressureIn: p != null ? Math.round(p * 0.02953 * 100) / 100 : null, // hectopascals to inches of mercury, the unit hunters use
+    trend: p != null && p3 != null ? (p - p3 >= 1 ? "rising" : p3 - p >= 1 ? "falling" : "steady") : null, // 1 hPa (0.03 inHg) over 3 hours
+    windMph: v("wind_speed_10m") != null ? Math.round(v("wind_speed_10m")) : null, gustMph: v("wind_gusts_10m") != null ? Math.round(v("wind_gusts_10m")) : null,
+    windDir: v("wind_direction_10m"), cloud: v("cloud_cover") != null ? Math.round(v("cloud_cover")) : null,
+    precipIn: v("precipitation") != null ? Math.round(v("precipitation") * 100) / 100 : null,
+    hour: H.time[i] * 1000, src: recent ? "forecast" : "archive", fetchedAt: Date.now() };
+  return wx;
+}
+let wxBusy = false; const wxSkip = new Set(); // hunts the service had no answer for, left alone until the app is next opened
+async function fillWeather() {
+  if (wxBusy || !wxSpot() || navigator.onLine === false) return;
+  const todo = hunts.filter(h => !h.wx && !wxSkip.has(h.id + ":" + h.startedAt) && h.startedAt <= Date.now() + 1800e3).sort((a, b) => b.startedAt - a.startedAt).slice(0, 25);
+  if (!todo.length) return;
+  wxBusy = true; let n = 0;
+  try {
+    for (const h of todo) {
+      let wx;
+      try { wx = await fetchWx(h); }
+      catch (e) { if (e.soft) { wxSkip.add(h.id + ":" + h.startedAt); continue; } console.warn("weather lookup stopped:", e); break; } // no signal (or blocked): try again later
+      if (!wx) { wxSkip.add(h.id + ":" + h.startedAt); continue; }
+      const cur = hunts.find(x => x.id === h.id); if (!cur || cur.startedAt !== h.startedAt) continue; // edited meanwhile
+      const rec = { ...cur, wx };
+      if (!(await put("hunts", rec))) break;
+      hunts = hunts.map(x => x.id === rec.id ? rec : x); n++;
+    }
+  } finally { wxBusy = false; }
+  if (!n) return;
+  renderList(); if (!$("#viewSeason").hidden) renderSeason();
+  if (viewing && hunts.find(h => h.id === viewing && h.wx)) showHuntOnMap(viewing);
+  if (draft.id) renderWx();
+}
+window.addEventListener("online", fillWeather);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) fillWeather(); });
+
+/* ---------- backup, restore and spreadsheet export ----------
+   Hunts live only on the phone, and an iPhone can clear a website's storage. A backup is one file holding every
+   hunt, the stands and the land map; saved to Files (or sent anywhere), it brings everything back on any phone.
+   Restoring adds and updates, never deletes: where the same hunt is in both, the more recently edited one wins.
+   The spreadsheet (CSV) is for reading in Numbers or Excel; it can't be restored from. */
+async function shareFile(file, title) {
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title }); return true; } catch (e) { if (e.name === "AbortError") return false; console.warn(e); }
+  }
+  try { const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500); return true; }
+  catch (e) { console.error(e); toast("This browser won't save files"); return false; }
+}
+function openBackup() {
+  const sh = sheet(`<div class="sheet-head"><div class="grab"></div><h3>Backup</h3><div class="sub">${hunts.length} ${hunts.length === 1 ? "hunt" : "hunts"} on this phone · last backup: ${lastBackup ? esc(fmtDay(lastBackup)) : "never"}</div></div>
+    <div class="sheet-body">
+      <button type="button" class="bkopt" data-a="json"><b>Save a backup file</b><span>Every hunt, the stands and the land map in one file. Pick <b>Save to Files</b>, or send it to yourself. It shows where the stands are, so keep it private.</span></button>
+      <button type="button" class="bkopt" data-a="csv"><b>Spreadsheet (CSV)</b><span>One row per hunt, to open in Numbers or Excel. For reading only: it can't be restored from.</span></button>
+      <button type="button" class="bkopt" data-a="restore"><b>Restore from a backup</b><span>Brings back hunts from a backup file. Nothing on this phone is deleted.</span></button>
+    </div>
+    <div class="sheet-foot"><span></span><button type="button" class="btn btn-ghost" data-a="close">Close</button></div>`);
+  sh.addEventListener("click", async e => {
+    const a = e.target.closest("[data-a]")?.dataset.a; if (!a) return;
+    if (a === "close") return closeSheet();
+    if (a === "json") return backupJSON();
+    if (a === "csv") return exportCSV();
+    if (a === "restore") { closeSheet(); $("#backupFile").click(); }
+  });
+}
+// built straight from what's already in memory: an iPhone only opens the share sheet if nothing is awaited first
+async function backupJSON() {
+  if (!hunts.length && !LAND) return toast("Nothing to back up yet");
+  const o = { format: "buck-book-backup", v: 1, exportedAt: new Date().toISOString(), app: document.documentElement.dataset.version || "", hunts, stands, land: LAND, settings: { mapStyle } };
+  const file = new File([JSON.stringify(o)], `buck-book-backup-${localDay(Date.now())}.json`, { type: "application/json" });
+  if (!(await shareFile(file, "Buck Book backup"))) return;
+  lastBackup = Date.now(); kvSet("lastBackup", lastBackup); closeSheet(); renderList(); toast("Backup made");
+}
+function csvCell(v) { v = v == null ? "" : String(v); return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; }
+async function exportCSV() {
+  if (!hunts.length) return toast("No hunts to export yet");
+  const out = [["Date", "Start", "Sit", "Stand", "Bucks", "Does", "Coyotes", "Turkeys", "Harvest", "Temp F", "Temp source", "Wind from", "Wind", "Sky", "Precip", "Pressure inHg", "Pressure trend", "Humidity %", "Wind mph", "Gusts mph", "Cloud %", "Deer behavior", "Moon", "Pins", "Notes"]];
+  for (const h of [...hunts].sort((a, b) => a.startedAt - b.startedAt)) {
+    const c = h.counts || {}, w = h.wx || {}, t = huntTemp(h);
+    out.push([localDay(h.startedAt), fmtTime(h.startedAt), sitPart(h.startedAt).replace(" sit", ""), standName(h.standId) || h.standName, c.buck || 0, c.doe || 0, c.coyote || 0, c.turkey || 0, harvestsLine(h.harvests),
+      t ?? "", h.tempF != null ? "by hand" : t != null ? "weather service" : "", h.windDir != null ? dirName(h.windDir) : "", label(WIND, h.wind), label(SKY, h.sky), label(PRECIP, h.precip),
+      w.pressureIn ?? "", w.trend || "", w.humidity ?? "", w.windMph ?? "", w.gustMph ?? "", w.cloud ?? "", (h.behavior || []).map(k => label(BEHAVIOR, k)).join(", "),
+      h.moon ? `${h.moon.name} (${h.moon.lit}%)` : "", (h.pins || []).length, h.notes || ""]);
+  }
+  const csv = "﻿" + out.map(r => r.map(csvCell).join(",")).join("\r\n"); // the mark at the start tells Excel it's UTF-8
+  await shareFile(new File([csv], `buck-book-hunts-${localDay(Date.now())}.csv`, { type: "text/csv" }), "Buck Book hunts");
+}
+
+// A backup file is checked field by field before anything from it is kept: unknown fields are dropped and text is
+// only ever shown escaped, so a damaged or tampered file can't break the app.
+const num = (v, lo, hi) => typeof v === "number" && isFinite(v) && v >= lo && v <= hi ? v : null;
+const str = (v, max) => typeof v === "string" ? v.slice(0, max) : "";
+const pick = (list, k) => list.some(o => o.k === k) ? k : null;
+function cleanHunt(h) {
+  if (!h || typeof h.id !== "string" || !h.id || num(h.startedAt, 0, 1e14) == null) return null;
+  const counts = {}; ANIMALS.forEach(a => counts[a.k] = Math.round(num(h.counts && h.counts[a.k], 0, 999) || 0));
+  const pins = (Array.isArray(h.pins) ? h.pins : []).filter(p => p && num(p.x, -1e5, 1e5) != null && num(p.y, -1e5, 1e5) != null).slice(0, 500)
+    .map(p => { const o = { id: str(p.id, 60) || newId(), a: pick(ANIMALS, p.a) || "buck", x: p.x, y: p.y }; if (Array.isArray(p.ll) && num(p.ll[0], -90, 90) != null && num(p.ll[1], -180, 180) != null) o.ll = [p.ll[0], p.ll[1]]; return o; });
+  const harvests = (Array.isArray(h.harvests) ? h.harvests : []).filter(x => x && pick(ANIMALS, x.a)).slice(0, 50).map(x => {
+    const o = { id: str(x.id, 60) || newId(), a: x.a, at: num(x.at, 0, 1e14) || h.startedAt };
+    if (x.a === "buck" && num(x.points, 1, 40)) o.points = Math.round(x.points);
+    if (num(x.weight, 0.5, 500)) o.weight = x.weight;
+    if (str(x.note, 200)) o.note = str(x.note, 200);
+    return o;
+  });
+  const rec = { id: h.id.slice(0, 60), standId: str(h.standId, 60) || null, standName: str(h.standName, 40), startedAt: h.startedAt, counts,
+    windDir: num(h.windDir, 0, 359.9), tempF: num(h.tempF, -60, 130), sky: pick(SKY, h.sky), wind: pick(WIND, h.wind), precip: pick(PRECIP, h.precip),
+    behavior: (Array.isArray(h.behavior) ? h.behavior : []).filter(k => pick(BEHAVIOR, k)), notes: str(h.notes, 4000), pins, harvests, moon: moonOf(h.startedAt),
+    createdAt: num(h.createdAt, 0, 1e14) || h.startedAt, updatedAt: num(h.updatedAt, 0, 1e14) || h.startedAt, v: 1 };
+  const w = h.wx;
+  if (w && typeof w === "object" && num(w.tempF, -80, 140) != null) rec.wx = { tempF: w.tempF, humidity: num(w.humidity, 0, 100), pressureIn: num(w.pressureIn, 25, 33), trend: TREND[w.trend] || null,
+    windMph: num(w.windMph, 0, 200), gustMph: num(w.gustMph, 0, 250), windDir: num(w.windDir, 0, 360), cloud: num(w.cloud, 0, 100), precipIn: num(w.precipIn, 0, 20),
+    hour: num(w.hour, 0, 1e14), src: w.src === "archive" ? "archive" : "forecast", fetchedAt: num(w.fetchedAt, 0, 1e14) };
+  return rec;
+}
+function cleanStand(s) {
+  if (!s || typeof s.id !== "string" || !s.id || !str(s.name, 40).trim()) return null;
+  const o = { id: s.id.slice(0, 60), name: str(s.name, 40).trim(), order: num(s.order, -1e6, 1e6) ?? 0, createdAt: num(s.createdAt, 0, 1e14) || Date.now() };
+  if (typeof s.landKey === "string" && num(s.x, -1e5, 1e5) != null && num(s.y, -1e5, 1e5) != null) Object.assign(o, { landKey: s.landKey.slice(0, 40), x: s.x, y: s.y });
+  return o;
+}
+function cleanLand(l) {
+  if (!l || l.format !== "buck-book-land" || !l.frame || !(l.frame.w > 0) || !(l.frame.h > 0) || typeof l.svg !== "string") return null;
+  try { cleanSvg(l.svg); } catch (_) { return null; }
+  const g = l.georef;
+  return { format: l.format, v: 1, name: str(l.name, 40) || "Land", builtAt: str(l.builtAt, 40), frame: { w: +l.frame.w, h: +l.frame.h, metersPerPx: num(l.frame.metersPerPx, 0.001, 100) || 0.3 },
+    georef: g && g.kind === "mercator" && [g.x0, g.y0, g.k].every(x => typeof x === "number" && isFinite(x)) ? { kind: "mercator", x0: g.x0, y0: g.y0, k: g.k } : null,
+    svg: l.svg, aerial: cleanAerial(l.aerial), loadedAt: Date.now() };
+}
+$("#backupFile").addEventListener("change", async e => {
+  const f = e.target.files && e.target.files[0]; e.target.value = ""; if (!f) return;
+  try { await restoreBackup(JSON.parse(await f.text())); }
+  catch (err) { console.error(err); toast(String(err.message || "").startsWith("!") ? err.message.slice(1) : "That file isn't a Buck Book backup"); }
+});
+async function restoreBackup(o) {
+  if (o && o.format === "buck-book-land") throw new Error("!That's a land map file. Load it from the map's ⋯ button.");
+  if (!o || o.format !== "buck-book-backup") throw new Error("!That file isn't a Buck Book backup");
+  if (o.v !== 1) throw new Error("!This backup needs a newer Buck Book. Open the app twice to update it, then try again.");
+  if (!Array.isArray(o.hunts) || !Array.isArray(o.stands)) throw new Error("!The backup file is damaged");
+  const inH = o.hunts.map(cleanHunt).filter(Boolean), inS = o.stands.map(cleanStand).filter(Boolean), land = !LAND && o.land ? cleanLand(o.land) : null;
+  const when = num(Date.parse(o.exportedAt), 0, 1e14);
+  if (!(await ask(`Restore this backup${when ? " from " + fmtDay(when) : ""}? It holds ${inH.length} ${inH.length === 1 ? "hunt" : "hunts"} and ${inS.length} ${inS.length === 1 ? "stand" : "stands"}${land ? ", plus the land map" : ""}.\n\nNothing on this phone is deleted. Where a hunt is in both, the more recently edited one is kept.`, "Restore"))) return;
+  // stands: the same stand may already be here under another id (say, the land map was loaded fresh), so match by id, then land key, then name
+  const idMap = {}; let order = stands.length ? Math.max(...stands.map(x => x.order ?? 0)) + 1 : 0;
+  for (const s of inS) {
+    const same = stands.find(x => x.id === s.id) || (s.landKey && stands.find(x => x.landKey === s.landKey)) || stands.find(x => x.name.toLowerCase() === s.name.toLowerCase());
+    if (same) { idMap[s.id] = same.id; continue; }
+    if (LAND && !land) { delete s.landKey; delete s.x; delete s.y; } // this phone's map wins: a stand it doesn't have goes in the list, off the map
+    s.order = order++; if (!(await put("stands", s))) return; stands.push(s); idMap[s.id] = s.id;
+  }
+  let added = 0, updated = 0;
+  for (const h of inH) {
+    if (h.standId && idMap[h.standId]) h.standId = idMap[h.standId];
+    const cur = hunts.find(x => x.id === h.id);
+    if (cur && (cur.updatedAt || 0) >= h.updatedAt) continue;
+    if (!(await put("hunts", h))) return;
+    hunts = hunts.filter(x => x.id !== h.id); hunts.push(h); cur ? updated++ : added++;
+  }
+  if (land) {
+    LAND = land; await kvSet("land", LAND); view = { x: 0, y: 0, w: LAND.frame.w, h: LAND.frame.h };
+    if (o.settings && (o.settings.mapStyle === "aerial" || o.settings.mapStyle === "cartoon")) { mapStyle = o.settings.mapStyle; kvSet("mapStyle", mapStyle); }
+  }
+  renderMap(); renderForm(); renderList(); showTab("list");
+  toast(`Restored · ${added} ${added === 1 ? "hunt" : "hunts"} added${updated ? `, ${updated} updated` : ""}${land ? " · land map loaded" : ""}`);
+  fillWeather();
+}
+
+/* ---------- Season tab ----------
+   The season's scoreboard, worked out from the saved hunts: totals, harvests, and where and when deer showed up.
+   "Deer" here means bucks plus does. Each group shows deer seen per sit, so a stand sat ten times and one sat
+   twice can be compared fairly. */
+let seasonPick = null;
+function barList(title, rows, note) {
+  rows = rows.filter(r => r.sits > 0); if (!rows.length) return "";
+  const max = Math.max(...rows.map(r => r.deer / r.sits), 0.01);
+  return `<section class="card ssn"><div class="clabel">${title}<small>deer per sit</small></div><div class="bars">${rows.map(r => {
+    const per = r.deer / r.sits;
+    return `<div class="bar"><span class="bn">${esc(r.name)}</span><span class="bv"><b>${per.toFixed(1)}</b> · ${r.sits} ${r.sits === 1 ? "sit" : "sits"}${r.bucks ? ` · ${r.bucks} ${r.bucks === 1 ? "buck" : "bucks"}` : ""}</span><i style="width:${Math.max(per / max * 100, per ? 2 : 0).toFixed(1)}%"></i></div>`;
+  }).join("")}</div>${note ? `<p class="hintline">${note}</p>` : ""}</section>`;
+}
+function groupBy(hs, keyOf, names) {
+  const m = new Map();
+  for (const h of hs) { const k = keyOf(h); if (k == null) continue; const g = m.get(k) || { key: k, name: names ? names(k, h) : k, sits: 0, deer: 0, bucks: 0 }; g.sits++; g.deer += (h.counts?.buck || 0) + (h.counts?.doe || 0); g.bucks += h.counts?.buck || 0; m.set(k, g); }
+  return [...m.values()];
+}
+function renderSeason() {
+  const v = $("#viewSeason"), cur = seasonKey(Date.now());
+  const keys = [...new Set([cur, ...hunts.map(h => seasonKey(h.startedAt))])].sort((a, b) => b - a);
+  if (seasonPick == null || !keys.includes(seasonPick)) seasonPick = cur;
+  const hs = hunts.filter(h => seasonKey(h.startedAt) === seasonPick);
+  const sum = k => hs.reduce((n, h) => n + (h.counts?.[k] || 0), 0), harv = hs.flatMap(h => (h.harvests || []).map(x => ({ ...x, h }))).sort((a, b) => a.at - b.at);
+  const picker = keys.length > 1 ? `<div class="scroller ssnpick">${keys.map(k => `<button type="button" class="chip" data-season="${k}" aria-pressed="${k === seasonPick}">${seasonName(k)}</button>`).join("")}</div>` : "";
+  const tile = (n, t) => `<div class="tile"><b>${n}</b><span>${t}</span></div>`;
+  let html = `<div class="listtop"><b>${seasonName(seasonPick)} season</b><small>1 Aug – 31 Jul</small></div>${picker}
+    <section class="card ssn"><div class="tiles">${tile(hs.length, hs.length === 1 ? "sit" : "sits")}${tile(sum("buck"), "bucks seen")}${tile(sum("doe"), "does seen")}${tile(sum("coyote"), "coyotes seen")}${tile(sum("turkey"), "turkeys seen")}${tile(harv.length, harv.length === 1 ? "harvest" : "harvests")}</div></section>`;
+  if (!hs.length) { v.innerHTML = html + `<div class="listempty">No hunts logged in the ${seasonName(seasonPick)} season yet. Every sit you save shows up here.</div>`; return; }
+  html += `<section class="card ssn"><div class="clabel">Harvests</div>${harv.length ? `<div class="harvs">${harv.map(x => `<button type="button" class="harv" data-id="${esc(x.h.id)}"><b>${esc(harvestLine(x))}</b><span>${esc(fmtDay(x.h.startedAt))} · ${esc(standName(x.h.standId) || x.h.standName)}</span>${x.note ? `<span>${esc(x.note)}</span>` : ""}</button>`).join("")}</div>`
+    : `<p class="hintline">None yet. Tap "I got one" on the Hunt screen when you do.</p>`}</section>`;
+  const best = [...hs].sort((a, b) => ((b.counts?.buck || 0) + (b.counts?.doe || 0)) - ((a.counts?.buck || 0) + (a.counts?.doe || 0)) || b.startedAt - a.startedAt)[0], bd = (best.counts?.buck || 0) + (best.counts?.doe || 0);
+  if (bd) html += `<button type="button" class="hitem bestsit" data-id="${esc(best.id)}"><span class="r1"><b>Best sit: ${bd} deer</b><time>${esc(fmtDay(best.startedAt))}</time></span><span class="l2">${esc(standName(best.standId) || best.standName)} · ${esc(sitPart(best.startedAt))} · ${esc(sawLine(best.counts))}</span></button>`;
+  html += barList("By stand", groupBy(hs, h => h.standId || h.standName, (k, h) => standName(h.standId) || h.standName || "Unknown").sort((a, b) => b.deer / b.sits - a.deer / a.sits));
+  const PARTS = ["Morning sit", "Midday sit", "Evening sit"];
+  html += barList("By time of day", groupBy(hs, h => sitPart(h.startedAt)).sort((a, b) => PARTS.indexOf(a.key) - PARTS.indexOf(b.key)));
+  html += barList("By wind direction", groupBy(hs, h => h.windDir != null ? dirName8(h.windDir) : null).sort((a, b) => DIRS8.indexOf(a.key) - DIRS8.indexOf(b.key)).map(g => ({ ...g, name: g.key + " wind" })), "Where the wind came from, in 8 directions. Only sits with the wind set are counted.");
+  const BANDS = [[-99, 20, "Below 20°"], [20, 40, "20° to 39°"], [40, 60, "40° to 59°"], [60, 999, "60° and up"]];
+  html += barList("By temperature", groupBy(hs, h => { const t = huntTemp(h); if (t == null) return null; const b = BANDS.findIndex(([lo, hi]) => t >= lo && t < hi); return b < 0 ? null : b; }, k => BANDS[k][2]).sort((a, b) => a.key - b.key));
+  const press = groupBy(hs, h => h.wx && h.wx.trend ? h.wx.trend : null, k => "Pressure " + k);
+  html += barList("By pressure", press.sort((a, b) => ["falling", "steady", "rising"].indexOf(a.key) - ["falling", "steady", "rising"].indexOf(b.key)), "From the automatic weather: how pressure moved in the 3 hours before the sit.");
+  html += `<p class="hintline ssnfoot">Deer means bucks plus does. A group with only a sit or two says more about luck than a pattern.</p>`;
+  v.innerHTML = html;
+}
+$("#viewSeason").addEventListener("click", e => {
+  const c = e.target.closest("[data-season]"); if (c) { seasonPick = +c.dataset.season; renderSeason(); return; }
+  const b = e.target.closest("[data-id]"); if (!b) return; if (LAND) showHuntOnMap(b.dataset.id); else openHunt(b.dataset.id);
 });
 
 /* ---------- sheets, toast, tabs ---------- */
@@ -826,15 +1171,17 @@ let toastT;
 function toast(msg) { let t = $("#screen .toast"); if (t) t.remove(); t = document.createElement("div"); t.className = "toast"; t.textContent = msg; $("#screen").appendChild(t); clearTimeout(toastT); toastT = setTimeout(() => t.remove(), 2400); }
 function showTab(t) {
   if (t !== "map") pinMode = false; // leaving the map ends pin dropping
-  $("#viewMap").hidden = t !== "map"; $("#viewHunt").hidden = t !== "hunt"; $("#viewList").hidden = t !== "list";
-  $("#tabMap").setAttribute("aria-selected", t === "map"); $("#tabHunt").setAttribute("aria-selected", t === "hunt"); $("#tabList").setAttribute("aria-selected", t === "list");
+  $("#viewMap").hidden = t !== "map"; $("#viewHunt").hidden = t !== "hunt"; $("#viewList").hidden = t !== "list"; $("#viewSeason").hidden = t !== "season";
+  $("#tabMap").setAttribute("aria-selected", t === "map"); $("#tabHunt").setAttribute("aria-selected", t === "hunt"); $("#tabList").setAttribute("aria-selected", t === "list"); $("#tabSeason").setAttribute("aria-selected", t === "season");
   if (t === "map") { renderMarkers(); renderMapTop(); applyView(); }
-  if (t === "hunt") { const u = userTape, ut = userTemp; setTape(draft.windDir ?? 0); setTemp(draft.tempF ?? TSTART); userTape = u; userTemp = ut; renderCounters(); renderPinLine(); renderStands(); }
+  if (t === "hunt") { const u = userTape, ut = userTemp; setTape(draft.windDir ?? 0); setTemp(draft.tempF ?? TSTART); userTape = u; userTemp = ut; renderCounters(); renderPinLine(); renderStands(); renderHarvests(); }
   if (t === "list") renderList();
+  if (t === "season") { renderSeason(); $("#viewSeason").scrollTo({ top: 0 }); }
 }
 $("#tabMap").addEventListener("click", () => showTab("map"));
 $("#tabHunt").addEventListener("click", () => showTab("hunt"));
 $("#tabList").addEventListener("click", () => showTab("list"));
+$("#tabSeason").addEventListener("click", () => showTab("season"));
 
 /* ---------- start ---------- */
 renderMap(); renderForm(); renderList();
@@ -850,4 +1197,5 @@ if (!LAND && typeof window.BUCKBOOK_LAND_URL === "string") {
   try { const r = await fetch(window.BUCKBOOK_LAND_URL); if (!r.ok) throw new Error(r.status); await importLand(await r.json()); }
   catch (e) { console.error(e); toast("Couldn't load the land map. Use Load land map instead."); }
 }
+fillWeather();
 })();

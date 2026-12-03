@@ -258,3 +258,48 @@ textarea{font:600 16px var(--font-body);color:var(--ink);background:var(--card-2
 /* temperature tape: same look as the compass, plus an invisible snap point at every degree */
 .tape-strip .sn{position:absolute;top:0;width:1px;height:100%;scroll-snap-align:center}
 #ttape .lb{scroll-snap-align:none}
+
+/* harvest card on the Hunt screen, and harvest lists elsewhere */
+.harvs{display:grid;gap:6px;padding:0 14px}
+.harvs:empty{display:none}
+.harv{position:relative;display:grid;gap:1px;text-align:left;border:2px solid var(--gold);background:var(--gold-soft);color:var(--ink);border-radius:14px;padding:8px 54px 8px 12px;font:inherit;cursor:pointer;width:100%}
+.harv b{font:600 .98rem var(--font-display)}
+.harv span{font-size:.76rem;color:var(--ink-soft);line-height:1.35}
+.harv em{position:absolute;right:10px;top:50%;transform:translateY(-50%);font:800 .72rem var(--font-body);font-style:normal;color:#7A5200}
+.ssn .harv{padding-right:12px}
+@media (prefers-color-scheme:dark){.harv em{color:#F1D08A}}
+.harvbtn{border-color:var(--gold);color:#7A5200}
+@media (prefers-color-scheme:dark){.harvbtn{color:#F1D08A}}
+.htag{font:800 .76rem var(--font-body);color:#7A5200;background:var(--gold-soft);border-radius:6px;padding:1px 7px;justify-self:start}
+@media (prefers-color-scheme:dark){.htag{color:#F1D08A}}
+.chips.nopad{padding:0}
+.hvgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.hvgrid label,.hvnote{display:grid;gap:4px;font:800 .7rem var(--font-body);color:var(--ink-faint);letter-spacing:.04em;text-transform:uppercase}
+.sheet input[type=number],.sheet input[type=time]{font:600 16px var(--font-body);color:var(--ink);background:var(--card-2);border:2px solid var(--line);border-radius:12px;padding:8px 10px;width:100%;min-height:44px;min-width:0;-webkit-appearance:none;appearance:none}
+
+/* backup */
+.listtop .linkbtn{margin-left:auto}
+.backupnag{display:flex;gap:10px;align-items:center;background:var(--gold-soft);border:2px solid var(--gold);border-radius:16px;padding:10px 12px;margin-bottom:10px}
+.backupnag span{display:grid;font-size:.78rem;line-height:1.35;color:var(--ink-soft)}
+.backupnag b{font:600 .98rem var(--font-display);color:var(--ink)}
+.backupnag .btn{flex:0 0 auto}
+.bkopt{display:grid;gap:3px;text-align:left;border:2px solid var(--line);background:var(--card-2);color:var(--ink);border-radius:16px;padding:12px 14px;font:inherit;cursor:pointer;width:100%}
+.bkopt > b{font:600 1.05rem var(--font-display);color:var(--green-ink)}
+.bkopt span{font-size:.8rem;line-height:1.4;color:var(--ink-soft)}
+.bkopt span b{color:var(--ink)}
+
+/* Season tab: one series (deer per sit), so one color; numbers stay in text ink */
+.ssnpick{margin:0 -12px 10px;padding:2px 12px 4px}
+.ssn .chip{min-height:40px}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:0 10px}
+.tile{background:var(--card-2);border:2px solid var(--line);border-radius:14px;padding:8px 4px;display:grid;justify-items:center;text-align:center}
+.tile b{font:700 1.7rem/1.05 var(--font-display)}
+.tile span{font:700 .7rem var(--font-body);color:var(--ink-soft);line-height:1.2}
+.bars{display:grid;gap:10px;padding:0 14px}
+.bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;align-items:baseline}
+.bar .bn{font:700 .86rem var(--font-body);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar .bv{font:700 .74rem var(--font-body);color:var(--ink-soft);white-space:nowrap}
+.bar .bv b{font:700 .95rem var(--font-display);color:var(--ink)}
+.bar i{grid-column:1 / -1;height:10px;background:var(--green);border-radius:0 4px 4px 0;min-width:0}
+.bestsit{border-color:var(--gold)}
+.ssnfoot{padding:2px 4px 16px}

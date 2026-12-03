@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en" data-version="2026.12.02-2309">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Buck Book</title>
+<meta name="description" content="Deer and turkey hunt log: pick your stand, count what you saw, and log the wind, sky and weather.">
+<meta name="theme-color" content="#2F5D3A">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Buck Book">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700;800&display=swap">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="screen" id="screen">
+  <div class="appbar">
+    <div class="brand"><b>Buck Book</b><small id="seasonLine">&nbsp;</small></div>
+    <span class="savedpill" id="savedPill"><span class="dot"></span><span id="savedText">Saved on phone</span></span>
+  </div>
+
+  <div class="view view-map" id="viewMap">
+    <svg id="map" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Land map. Tap a stand to log a hunt."></svg>
+    <div class="mapempty" id="mapEmpty" hidden>
+      <div class="me-card">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M8 16l16-6 16 6 16-6v38l-16 6-16-6-16 6z" fill="#E3EFE3" stroke="#2F5D3A" stroke-width="3" stroke-linejoin="round"/><path d="M24 10v38M40 16v38" stroke="#2F5D3A" stroke-width="3"/><circle cx="33" cy="30" r="6" fill="#F26A1B" stroke="#1E2A3A" stroke-width="2"/></svg>
+        <b>Load your land map</b>
+        <p>Your land map comes as a file that ends in <b>.json</b>. Save it to the Files app, then tap the button and pick it. It stays on this phone only.</p>
+        <button type="button" class="btn btn-save" id="landLoad">Load land map</button>
+        <p class="muted">No map yet? You can still log hunts on the Hunt tab.</p>
+      </div>
+    </div>
+    <div class="maptop" id="mapTop"></div>
+    <div class="scalebar" id="scaleBar" aria-hidden="true"><span id="scaleTxt">50 yd</span><i id="scaleLine"></i></div>
+    <div class="mapctl" id="mapCtl">
+      <svg class="compass" viewBox="0 0 34 40" aria-hidden="true"><circle cx="17" cy="23" r="15" fill="#fff" opacity=".92"/><path d="M17 12 L22.5 29 L17 25.5 L11.5 29Z" fill="#F26A1B" stroke="#1E2A3A" stroke-width="1.2" stroke-linejoin="round"/><text x="17" y="8" text-anchor="middle" font-family="Nunito, sans-serif" font-weight="800" font-size="9" fill="#fff" stroke="#1E2A3A" stroke-width="2.4" paint-order="stroke">N</text></svg>
+      <button class="zbtn" id="zIn" type="button" aria-label="Zoom in">+</button>
+      <button class="zbtn" id="zOut" type="button" aria-label="Zoom out">&minus;</button>
+      <button class="zbtn" id="zFit" type="button" aria-label="Show the whole map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button class="zbtn" id="mapMenu" type="button" aria-label="Land map settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2.2" fill="currentColor"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><circle cx="19" cy="12" r="2.2" fill="currentColor"/></svg></button>
+    </div>
+    <div class="styleswitch" id="styleSwitch" role="group" aria-label="Map style" hidden><button type="button" data-s="cartoon" aria-pressed="true">Cartoon</button><button type="button" data-s="aerial" aria-pressed="false">Photo</button></div>
+    <div class="mapcard" id="mapCard" hidden></div>
+  </div>
+  <input type="file" id="landFile" accept="application/json,.json" hidden>
+
+  <div class="view view-hunt" id="viewHunt" hidden>
+    <div class="editbar" id="editBar" hidden><span>Editing a saved hunt</span><button type="button" class="linkbtn" id="editCancel">Cancel edit</button></div>
+
+    <section class="card">
+      <div class="clabel">Stand <button type="button" class="linkbtn" id="standManage">Edit stands</button></div>
+      <div class="scroller" id="standRow"></div>
+      <div class="whenrow">
+        <span class="sitpart" id="sitPart"></span>
+        <input type="datetime-local" id="whenInput" aria-label="When the sit started">
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="clabel">What I saw <small id="sawLine">nothing yet</small></div>
+      <div class="counters" id="counters"></div>
+    </section>
+
+    <section class="card">
+      <div class="clabel">Where they were <small id="pinLine">no pins yet</small></div>
+      <button type="button" class="pinbtn" id="pinBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22c-4-5-7-8.5-7-12a7 7 0 0 1 14 0c0 3.5-3 7-7 12z" fill="currentColor"/><circle cx="12" cy="10" r="2.6" fill="#fff"/></svg><span id="pinBtnText">Drop pins on the map</span></button>
+    </section>
+
+    <section class="card">
+      <div class="clabel">Wind direction <small id="windTag" class="tag">not set</small></div>
+      <div class="compass-wrap">
+        <div class="compass-read"><b id="windFrom">N</b><span id="windTo">blowing toward the S</span></div>
+        <div class="tape-box">
+        <div class="tape" id="tape" tabindex="0" role="slider" aria-label="Wind direction, the way the wind comes from. Swipe left or right." aria-valuemin="0" aria-valuemax="337.5">
+          <div class="tape-strip" id="tapeStrip"></div>
+        </div>
+        <i class="tape-needle" aria-hidden="true"></i>
+        </div>
+      </div>
+      <p class="hintline">Where the wind is coming <b>from</b>. Swipe the compass with your thumb.</p>
+    </section>
+
+    <section class="card">
+      <div class="clabel">Temperature <small id="tempTag" class="tag">not set</small></div>
+      <div class="compass-wrap">
+        <div class="compass-read"><b id="tempRead">60°</b><span>degrees F</span></div>
+        <div class="tape-box">
+        <div class="tape" id="ttape" tabindex="0" role="slider" aria-label="Temperature in degrees Fahrenheit. Swipe left or right." aria-valuemin="-20" aria-valuemax="110">
+          <div class="tape-strip" id="ttapeStrip"></div>
+        </div>
+        <i class="tape-needle" aria-hidden="true"></i>
+        </div>
+      </div>
+      <p class="hintline">Slide the numbers with your thumb: swipe left for warmer, right for colder. Tap it to keep 60°.</p>
+    </section>
+
+    <section class="card">
+      <div class="clabel">Sky</div>
+      <div class="chips" id="skyRow"></div>
+    </section>
+
+    <section class="card">
+      <div class="clabel">Weather</div>
+      <div class="sublabel">Wind</div>
+      <div class="chips" id="windRow"></div>
+      <div class="sublabel">Precipitation</div>
+      <div class="chips" id="precipRow"></div>
+      <div class="wxauto" id="wxAuto"></div>
+    </section>
+
+    <section class="card">
+      <div class="clabel">Deer behavior <small>pick any</small></div>
+      <div class="chips" id="behRow"></div>
+    </section>
+
+    <section class="card">
+      <div class="clabel">Notes</div>
+      <textarea id="notes" rows="3" placeholder="Anything else: where they came from, which way they went, shots taken…"></textarea>
+    </section>
+
+    <div class="savebar">
+      <button type="button" class="btn btn-ghost" id="clearBtn">Clear</button>
+      <button type="button" class="btn btn-save" id="saveBtn">Save hunt</button>
+    </div>
+  </div>
+
+  <div class="view view-list" id="viewList" hidden></div>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab" role="tab" aria-selected="true" id="tabMap" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M9 4v14M15 6v14" stroke="currentColor" stroke-width="2"/></svg>Map</button>
+    <button class="tab" role="tab" aria-selected="false" id="tabHunt" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="12" r="5.5" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg>Hunt</button>
+    <button class="tab" role="tab" aria-selected="false" id="tabList" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>History</button>
+    <button class="tab" role="tab" aria-selected="false" disabled type="button" title="Coming in a later update"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14M9 5v14M13 5v14M17 5v14M3 16 20 8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>Season</button>
+  </nav>
+  <div class="boot" id="boot"><b>Buck Book</b><span>Opening your hunt log…</span></div>
+</div>
+<noscript><p style="padding:24px">Buck Book needs JavaScript turned on.</p></noscript>
+<script src="app.js"></script>
+<script>
+// offline support: the service worker keeps a copy of the app on the phone, so it opens in the woods with no signal
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(e => console.warn("offline cache not set up:", e)));
+}
+</script>
+</body>
+</html>

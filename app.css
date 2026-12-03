@@ -303,3 +303,14 @@ textarea{font:600 16px var(--font-body);color:var(--ink);background:var(--card-2
 .bar i{grid-column:1 / -1;height:10px;background:var(--green);border-radius:0 4px 4px 0;min-width:0}
 .bestsit{border-color:var(--gold)}
 .ssnfoot{padding:2px 4px 16px}
+
+/* Google Sheet sync */
+.gsheet{display:grid;gap:6px;border:2px solid var(--line);background:var(--card-2);border-radius:16px;padding:12px 14px}
+.gsheet.on{border-color:var(--green);background:var(--green-soft)}
+.gsheet > b{font:600 1.05rem var(--font-display);color:var(--green-ink)}
+.gsheet span{font-size:.8rem;line-height:1.4;color:var(--ink-soft)}
+.gsheet .gsstat{font:800 .78rem var(--font-body);color:var(--ink)}
+.gsbtns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.gsbtns input{flex:1 1 160px;min-width:0;font:600 16px var(--font-body);color:var(--ink);background:var(--card);border:2px solid var(--line);border-radius:12px;padding:8px 10px;min-height:44px}
+.gslink{justify-self:start;border:0;background:none;color:var(--ink-faint);font:800 .74rem var(--font-body);text-decoration:underline;cursor:pointer;padding:6px 0;min-height:32px}
+.syncline{display:block;width:100%;text-align:left;border:0;background:none;color:var(--green-ink);font:800 .74rem var(--font-body);padding:0 2px 8px;margin-top:-4px;cursor:pointer}

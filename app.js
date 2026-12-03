@@ -184,6 +184,14 @@ if (!Array.isArray(draft.harvests)) draft.harvests = []; // ...or before harvest
 let stash = (await kvGet("draftStash").catch(() => null)) || null; // the unsaved hunt, set aside while a saved one is edited
 const hasData = d => !!(d && (Object.values(d.counts || {}).some(n => n > 0) || d.windDir != null || d.tempF != null || d.sky || d.wind || d.precip || (d.behavior || []).length || (d.notes || "").trim() || (d.pins || []).length || (d.harvests || []).length));
 let lastBackup = (await kvGet("lastBackup").catch(() => null)) || null; // when a backup file was last saved
+// Google Sheet sync (see the sync section further down). The link arrives in the land file, or is pasted in.
+// Only a Google Apps Script web app link is accepted, so a tampered file can't send hunts anywhere else.
+const SYNC_RE = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
+let syncUrl = (await kvGet("syncUrl").catch(() => null)) || null; if (syncUrl && !SYNC_RE.test(syncUrl)) syncUrl = null;
+let syncMap = (await kvGet("syncMap").catch(() => null)) || {};        // hunt id -> the version last sent (see syncSig)
+let syncDeleted = (await kvGet("syncDeleted").catch(() => null)) || []; // ids deleted here, still to be moved off the Sheet
+let syncStands = !!(await kvGet("syncStands").catch(() => null));       // the stand list changed since the last sync
+let syncInfo = (await kvGet("syncInfo").catch(() => null)) || {};       // { okAt, failAt, error }
 let draftT;
 function changed() {
   if (!draft.startedAt) draft.startedAt = Date.now(); // the sit "starts" at the first tap, not when the screen opened
@@ -464,7 +472,7 @@ $("#saveBtn").addEventListener("click", async () => {
   kvSet("draft", draft);
   renderForm(); renderList(); $("#viewHunt").scrollTo({ top: 0 });
   if (LAND) showTab("map");
-  fillWeather();
+  refreshAuto();
 });
 $("#clearBtn").addEventListener("click", async () => {
   if (draft.id) return cancelEdit();
@@ -482,11 +490,17 @@ function huntLine2(h) {
     (h.behavior || []).map(k => label(BEHAVIOR, k)).join(", ")].filter(Boolean).join(" · ");
 }
 // show the backup reminder when hunts exist and there's never been a backup, or the last one is 2+ weeks old and out of date
-const backupDue = () => hunts.length > 0 && (!lastBackup || (Date.now() - lastBackup > 14 * 864e5 && hunts.some(h => (h.updatedAt || 0) > lastBackup)));
+// With the Google Sheet on, the reminder only shows if changes haven't reached it for a week (no signal, or a broken link).
+const backupDue = () => hunts.length > 0 && (syncUrl
+  ? syncWaiting() > 0 && Date.now() - (syncInfo.okAt || 0) > 7 * 864e5
+  : !lastBackup || (Date.now() - lastBackup > 14 * 864e5 && hunts.some(h => (h.updatedAt || 0) > lastBackup)));
 function renderList() {
   const v = $("#viewList"), list = [...hunts].sort((a, b) => b.startedAt - a.startedAt);
-  const top = `<div class="listtop"><b>History</b>${list.length ? `<small>${list.length} ${list.length === 1 ? "hunt" : "hunts"}</small>` : ""}<button type="button" class="linkbtn" data-a="backup">Backup</button></div>`;
-  const due = backupDue() ? `<div class="backupnag"><span><b>${lastBackup ? "Time for a fresh backup" : "Back up your hunts"}</b>They're saved only on this phone. A backup file in Files keeps them safe if the phone is lost or cleared.</span><button type="button" class="btn btn-save mini" data-a="backup">Back up now</button></div>` : "";
+  const top = `<div class="listtop"><b>History</b>${list.length ? `<small>${list.length} ${list.length === 1 ? "hunt" : "hunts"}</small>` : ""}<button type="button" class="linkbtn" data-a="backup">Backup</button></div>`
+    + (syncUrl ? `<button type="button" class="syncline" id="syncLine" data-a="backup">${esc(syncStatus())}</button>` : "");
+  const due = !backupDue() ? "" : syncUrl
+    ? `<div class="backupnag"><span><b>Not reaching the Google Sheet</b>${syncInfo.okAt ? "Nothing has reached it since " + esc(fmtDay(syncInfo.okAt)) : "Nothing has reached it yet"}. Open Buck Book somewhere with signal. If that doesn't fix it, tell Devin.</span><button type="button" class="btn btn-save mini" data-a="backup">Check</button></div>`
+    : `<div class="backupnag"><span><b>${lastBackup ? "Time for a fresh backup" : "Back up your hunts"}</b>They're saved only on this phone. A backup file in Files keeps them safe if the phone is lost or cleared.</span><button type="button" class="btn btn-save mini" data-a="backup">Back up now</button></div>`;
   if (!list.length) { v.innerHTML = top + `<div class="listempty">No hunts saved yet. Log your first sit on the Hunt tab.</div>`; return; }
   v.innerHTML = top + due + list.map(h => {
     const s = sawLine(h.counts || {}), hv = (h.harvests || []).length ? `<span class="htag">Harvest: ${esc(harvestsLine(h.harvests))}</span>` : "";
@@ -525,8 +539,11 @@ function openHunt(id) {
 async function deleteHunt(h) {
   if (!(await ask("Delete this hunt? This can't be undone.", "Delete", true))) return false;
   if (!(await del("hunts", h.id))) return false;
-  hunts = hunts.filter(x => x.id !== h.id); renderList(); renderStatus(); toast("Hunt deleted");
+  hunts = hunts.filter(x => x.id !== h.id);
+  if (syncUrl) { syncDeleted = [...new Set([...syncDeleted, h.id])]; kvSet("syncDeleted", syncDeleted); delete syncMap[h.id]; kvSet("syncMap", syncMap); }
+  renderList(); renderStatus(); toast("Hunt deleted");
   if (draft.id === h.id) cancelEdit();
+  syncNow();
   return true;
 }
 function editHunt(h) {
@@ -555,14 +572,14 @@ function openStandSheet(focusNew) {
     if (!(await put("stands", s))) { stands = stands.filter(x => x !== s); inp.value = name; return; }
     sh.querySelector("#standList").innerHTML = rows();
     if (!draft.standId) { draft.standId = s.id; lastStand = s.id; kvSet("lastStand", s.id); }
-    renderStands();
+    renderStands(); markStands(); syncNow();
   }
   sh.querySelector("#newStand").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); add(); } });
   sh.addEventListener("change", async e => {
     const row = e.target.closest(".standed[data-id]"); if (!row) return;
     const s = stands.find(x => x.id === row.dataset.id), name = e.target.value.trim(); err("");
     if (!name || [...stands, ON_FOOT].some(x => x !== s && x.name.toLowerCase() === name.toLowerCase())) { e.target.value = s.name; return err(name ? "That name is taken." : "A stand needs a name."); }
-    s.name = name; await put("stands", s); renderStands(); renderList();
+    s.name = name; await put("stands", s); renderStands(); renderList(); markStands(); syncNow();
   });
   sh.addEventListener("click", async e => {
     const a = e.target.closest("[data-a]")?.dataset.a; if (!a) return;
@@ -575,7 +592,7 @@ function openStandSheet(focusNew) {
       stands = stands.filter(x => x !== s); row.remove();
       if (draft.standId === s.id) { draft.standId = null; kvSet("draft", draft); renderStatus(); }
       if (lastStand === s.id) { lastStand = null; kvDel("lastStand"); }
-      renderStands();
+      renderStands(); markStands(); syncNow();
     }
   });
 }
@@ -890,14 +907,17 @@ async function importLand(o) {
     svg: o.svg, aerial: cleanAerial(o.aerial), loadedAt: now };
   await kvSet("land", LAND);
   view = { x: 0, y: 0, w: LAND.frame.w, h: LAND.frame.h };
+  // the land file can carry the Google Sheet link (land\08 on Devin's PC): loading it switches the Sheet on
+  const link = o.sync && typeof o.sync.url === "string" && SYNC_RE.test(o.sync.url) ? o.sync.url : null;
+  if (link) await connectSync(link, true); else markStands();
   renderMap(); showTab("map"); renderStands(); renderPinLine(); renderWx(); renderList();
-  toast(`Land map loaded · ${keys.size} ${keys.size === 1 ? "stand" : "stands"}`);
-  fillWeather();
+  toast(`Land map loaded · ${keys.size} ${keys.size === 1 ? "stand" : "stands"}${link ? " · Google Sheet on" : ""}`);
+  refreshAuto();
 }
 $("#mapMenu").addEventListener("click", () => {
   const n = stands.filter(s => s.x != null).length;
   const sh = sheet(`<div class="sheet-head"><div class="grab"></div><h3>Land map</h3><div class="sub">${esc(LAND.name)} · ${n} ${n === 1 ? "stand" : "stands"} on the map${LAND.builtAt ? " · made " + esc(LAND.builtAt) : ""}</div></div>
-    <div class="sheet-body">${LAND.aerial ? `<p class="muted">Photo view: ${esc(LAND.aerial.src || "aerial photo")} imagery, packed into the map file.</p>` : ""}<p class="muted">The map is stored on this phone only. The one thing sent anywhere is a rough spot (rounded to about 10 km) for looking up each hunt's weather. When you're sent an updated map (new or moved stands), load it here. Your saved hunts aren't touched.</p></div>
+    <div class="sheet-body">${LAND.aerial ? `<p class="muted">Photo view: ${esc(LAND.aerial.src || "aerial photo")} imagery, packed into the map file.</p>` : ""}<p class="muted">The map is stored on this phone only. A rough spot (rounded to about 10 km) is sent to look up each hunt's weather${syncUrl ? ", and your hunts are copied to Devin's Google Sheet" : ""}. When you're sent an updated map (new or moved stands), load it here. Your saved hunts aren't touched.</p></div>
     <div class="sheet-foot"><button type="button" class="btn btn-ghost" data-a="close">Close</button><button type="button" class="btn btn-save" data-a="replace">Load a new land map</button></div>`);
   sh.addEventListener("click", e => { const a = e.target.closest("[data-a]")?.dataset.a; if (a === "close") closeSheet(); if (a === "replace") { closeSheet(); $("#landFile").click(); } });
 });
@@ -961,9 +981,8 @@ async function fillWeather() {
   renderList(); if (!$("#viewSeason").hidden) renderSeason();
   if (viewing && hunts.find(h => h.id === viewing && h.wx)) showHuntOnMap(viewing);
   if (draft.id) renderWx();
+  syncNow(); // the rows on the Sheet get their weather too
 }
-window.addEventListener("online", fillWeather);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) fillWeather(); });
 
 /* ---------- backup, restore and spreadsheet export ----------
    Hunts live only on the phone, and an iPhone can clear a website's storage. A backup is one file holding every
@@ -978,8 +997,15 @@ async function shareFile(file, title) {
   catch (e) { console.error(e); toast("This browser won't save files"); return false; }
 }
 function openBackup() {
-  const sh = sheet(`<div class="sheet-head"><div class="grab"></div><h3>Backup</h3><div class="sub">${hunts.length} ${hunts.length === 1 ? "hunt" : "hunts"} on this phone · last backup: ${lastBackup ? esc(fmtDay(lastBackup)) : "never"}</div></div>
-    <div class="sheet-body">
+  const gs = syncUrl
+    ? `<div class="gsheet on"><b>Google Sheet: on</b><span>Every hunt is copied to the Google Sheet on its own whenever the phone has signal. Nothing to do.</span><span class="gsstat" id="sheetStatus">${esc(syncStatus())}</span>
+        <div class="gsbtns"><button type="button" class="btn btn-save mini" data-a="sync">Sync now</button><button type="button" class="btn btn-ghost mini" data-a="sheetrestore">Restore from the Sheet</button></div>
+        <button type="button" class="gslink" data-a="disconnect">Disconnect</button></div>`
+    : `<div class="gsheet"><b>Google Sheet: off</b><span>Loading a land map file that carries the Google Sheet link turns this on. Or paste the link here:</span>
+        <div class="gsbtns"><input type="url" id="sheetUrl" placeholder="https://script.google.com/…/exec" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="btn btn-save mini" data-a="connect">Connect</button></div>
+        <p class="err" id="sheetErr" hidden></p></div>`;
+  const sh = sheet(`<div class="sheet-head"><div class="grab"></div><h3>Backup</h3><div class="sub">${hunts.length} ${hunts.length === 1 ? "hunt" : "hunts"} on this phone · last backup file: ${lastBackup ? esc(fmtDay(lastBackup)) : "never"}</div></div>
+    <div class="sheet-body">${gs}
       <button type="button" class="bkopt" data-a="json"><b>Save a backup file</b><span>Every hunt, the stands and the land map in one file. Pick <b>Save to Files</b>, or send it to yourself. It shows where the stands are, so keep it private.</span></button>
       <button type="button" class="bkopt" data-a="csv"><b>Spreadsheet (CSV)</b><span>One row per hunt, to open in Numbers or Excel. For reading only: it can't be restored from.</span></button>
       <button type="button" class="bkopt" data-a="restore"><b>Restore from a backup</b><span>Brings back hunts from a backup file. Nothing on this phone is deleted.</span></button>
@@ -991,6 +1017,17 @@ function openBackup() {
     if (a === "json") return backupJSON();
     if (a === "csv") return exportCSV();
     if (a === "restore") { closeSheet(); $("#backupFile").click(); }
+    if (a === "sync") return syncNow(true);
+    if (a === "sheetrestore") { closeSheet(); return restoreFromSheet(); }
+    if (a === "disconnect") {
+      if (!(await ask("Stop copying hunts to the Google Sheet? Nothing is deleted from the phone or the Sheet.", "Disconnect", true))) return;
+      syncUrl = null; kvDel("syncUrl"); closeSheet(); renderList(); toast("Google Sheet disconnected"); return;
+    }
+    if (a === "connect") {
+      const url = sh.querySelector("#sheetUrl").value.trim(), err = sh.querySelector("#sheetErr");
+      if (!SYNC_RE.test(url)) { err.textContent = "That isn't a Google Sheet link from the setup steps. It starts with https://script.google.com and ends with /exec."; err.hidden = false; return; }
+      closeSheet(); connectSync(url, false);
+    }
   });
 }
 // built straight from what's already in memory: an iPhone only opens the share sheet if nothing is awaited first
@@ -1002,16 +1039,19 @@ async function backupJSON() {
   lastBackup = Date.now(); kvSet("lastBackup", lastBackup); closeSheet(); renderList(); toast("Backup made");
 }
 function csvCell(v) { v = v == null ? "" : String(v); return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; }
+// The spreadsheet columns, shared by the CSV file and the Google Sheet so the two always match.
+// Changing them makes the Sheet start a fresh Hunts tab (it keeps the old one) and take every hunt again.
+const CSV_HEAD = ["Date", "Start", "Sit", "Stand", "Bucks", "Does", "Coyotes", "Turkeys", "Harvest", "Temp F", "Temp source", "Wind from", "Wind", "Sky", "Precip", "Pressure inHg", "Pressure trend", "Humidity %", "Wind mph", "Gusts mph", "Cloud %", "Deer behavior", "Moon", "Pins", "Notes"];
+function huntRow(h) {
+  const c = h.counts || {}, w = h.wx || {}, t = huntTemp(h);
+  return [localDay(h.startedAt), fmtTime(h.startedAt), sitPart(h.startedAt).replace(" sit", ""), standName(h.standId) || h.standName || "", c.buck || 0, c.doe || 0, c.coyote || 0, c.turkey || 0, harvestsLine(h.harvests),
+    t ?? "", h.tempF != null ? "by hand" : t != null ? "weather service" : "", h.windDir != null ? dirName(h.windDir) : "", label(WIND, h.wind), label(SKY, h.sky), label(PRECIP, h.precip),
+    w.pressureIn ?? "", w.trend || "", w.humidity ?? "", w.windMph ?? "", w.gustMph ?? "", w.cloud ?? "", (h.behavior || []).map(k => label(BEHAVIOR, k)).join(", "),
+    h.moon ? `${h.moon.name} (${h.moon.lit}%)` : "", (h.pins || []).length, h.notes || ""];
+}
 async function exportCSV() {
   if (!hunts.length) return toast("No hunts to export yet");
-  const out = [["Date", "Start", "Sit", "Stand", "Bucks", "Does", "Coyotes", "Turkeys", "Harvest", "Temp F", "Temp source", "Wind from", "Wind", "Sky", "Precip", "Pressure inHg", "Pressure trend", "Humidity %", "Wind mph", "Gusts mph", "Cloud %", "Deer behavior", "Moon", "Pins", "Notes"]];
-  for (const h of [...hunts].sort((a, b) => a.startedAt - b.startedAt)) {
-    const c = h.counts || {}, w = h.wx || {}, t = huntTemp(h);
-    out.push([localDay(h.startedAt), fmtTime(h.startedAt), sitPart(h.startedAt).replace(" sit", ""), standName(h.standId) || h.standName, c.buck || 0, c.doe || 0, c.coyote || 0, c.turkey || 0, harvestsLine(h.harvests),
-      t ?? "", h.tempF != null ? "by hand" : t != null ? "weather service" : "", h.windDir != null ? dirName(h.windDir) : "", label(WIND, h.wind), label(SKY, h.sky), label(PRECIP, h.precip),
-      w.pressureIn ?? "", w.trend || "", w.humidity ?? "", w.windMph ?? "", w.gustMph ?? "", w.cloud ?? "", (h.behavior || []).map(k => label(BEHAVIOR, k)).join(", "),
-      h.moon ? `${h.moon.name} (${h.moon.lit}%)` : "", (h.pins || []).length, h.notes || ""]);
-  }
+  const out = [CSV_HEAD, ...[...hunts].sort((a, b) => a.startedAt - b.startedAt).map(huntRow)];
   const csv = "﻿" + out.map(r => r.map(csvCell).join(",")).join("\r\n"); // the mark at the start tells Excel it's UTF-8
   await shareFile(new File([csv], `buck-book-hunts-${localDay(Date.now())}.csv`, { type: "text/csv" }), "Buck Book hunts");
 }
@@ -1062,14 +1102,14 @@ $("#backupFile").addEventListener("change", async e => {
   try { await restoreBackup(JSON.parse(await f.text())); }
   catch (err) { console.error(err); toast(String(err.message || "").startsWith("!") ? err.message.slice(1) : "That file isn't a Buck Book backup"); }
 });
-async function restoreBackup(o) {
+async function restoreBackup(o, from) {
   if (o && o.format === "buck-book-land") throw new Error("!That's a land map file. Load it from the map's ⋯ button.");
   if (!o || o.format !== "buck-book-backup") throw new Error("!That file isn't a Buck Book backup");
   if (o.v !== 1) throw new Error("!This backup needs a newer Buck Book. Open the app twice to update it, then try again.");
   if (!Array.isArray(o.hunts) || !Array.isArray(o.stands)) throw new Error("!The backup file is damaged");
   const inH = o.hunts.map(cleanHunt).filter(Boolean), inS = o.stands.map(cleanStand).filter(Boolean), land = !LAND && o.land ? cleanLand(o.land) : null;
   const when = num(Date.parse(o.exportedAt), 0, 1e14);
-  if (!(await ask(`Restore this backup${when ? " from " + fmtDay(when) : ""}? It holds ${inH.length} ${inH.length === 1 ? "hunt" : "hunts"} and ${inS.length} ${inS.length === 1 ? "stand" : "stands"}${land ? ", plus the land map" : ""}.\n\nNothing on this phone is deleted. Where a hunt is in both, the more recently edited one is kept.`, "Restore"))) return;
+  if (!(await ask(`${from ? "Restore from " + from : "Restore this backup" + (when ? " from " + fmtDay(when) : "")}? It holds ${inH.length} ${inH.length === 1 ? "hunt" : "hunts"} and ${inS.length} ${inS.length === 1 ? "stand" : "stands"}${land ? ", plus the land map" : ""}.\n\nNothing on this phone is deleted. Where a hunt is in both, the more recently edited one is kept.`, "Restore"))) return;
   // stands: the same stand may already be here under another id (say, the land map was loaded fresh), so match by id, then land key, then name
   const idMap = {}; let order = stands.length ? Math.max(...stands.map(x => x.order ?? 0)) + 1 : 0;
   for (const s of inS) {
@@ -1091,8 +1131,92 @@ async function restoreBackup(o) {
     if (o.settings && (o.settings.mapStyle === "aerial" || o.settings.mapStyle === "cartoon")) { mapStyle = o.settings.mapStyle; kvSet("mapStyle", mapStyle); }
   }
   renderMap(); renderForm(); renderList(); showTab("list");
+  markStands();
   toast(`Restored · ${added} ${added === 1 ? "hunt" : "hunts"} added${updated ? `, ${updated} updated` : ""}${land ? " · land map loaded" : ""}`);
-  fillWeather();
+  refreshAuto();
+}
+
+/* ---------- Google Sheet sync ----------
+   Once connected, every new, edited or deleted hunt goes to Devin's Google Sheet whenever the phone has signal, with
+   nothing for the hunter to do. The Sheet's own script (Buck Book\sheet\buck-book-sheet.gs) writes one row per hunt,
+   with the whole record in a hidden column, so a new phone can be restored from the Sheet.
+   How it knows what to send: syncMap remembers, per hunt, the version last sent (its edit time plus when its weather
+   arrived). Any hunt whose version differs is sent again. Deleted hunts wait in syncDeleted until the Sheet confirms.
+   The request is sent as plain text: that skips the browser's pre-check, which Apps Script can't answer. */
+const syncSig = h => `${h.updatedAt || 0}|${h.wx ? h.wx.fetchedAt || 1 : 0}`;
+const syncPending = () => hunts.filter(h => syncMap[h.id] !== syncSig(h));
+const syncWaiting = () => syncPending().length + syncDeleted.length;
+function markStands() { if (!syncUrl) return; syncStands = true; kvSet("syncStands", true); }
+let syncBusy = false, syncAgain = false;
+async function syncNow(manual) {
+  if (!syncUrl) return false;
+  if (syncBusy) { syncAgain = true; return false; }
+  if (navigator.onLine === false) { if (manual) toast("No signal right now. It'll sync when there is."); return false; }
+  const todo = syncPending(), dels = [...syncDeleted];
+  if (!todo.length && !dels.length && !syncStands && !manual) return true;
+  syncBusy = true; renderSyncBits();
+  try {
+    for (let i = 0; i < Math.max(todo.length, 1); i += 40) { // 40 hunts per request keeps each one small
+      const batch = todo.slice(i, i + 40), first = i === 0;
+      const body = { format: "buck-book-sync", v: 1, app: document.documentElement.dataset.version || "", head: CSV_HEAD,
+        hunts: batch.map(h => ({ id: h.id, row: huntRow(h), data: h })), deleted: first ? dels : [],
+        stands: first ? stands.map(s => ({ id: s.id, name: s.name, onMap: s.x != null, data: s })) : undefined };
+      const r = await fetch(syncUrl, { method: "POST", body: JSON.stringify(body), cache: "no-store" });
+      const j = await r.json().catch(() => null);
+      if (!j || !j.ok) throw new Error((j && j.error) || "the Sheet didn't answer");
+      batch.forEach(h => { syncMap[h.id] = syncSig(h); });
+      if (first) { syncDeleted = syncDeleted.filter(id => !dels.includes(id)); syncStands = false; kvSet("syncDeleted", syncDeleted); kvSet("syncStands", false); }
+      if (j.resend) { syncMap = {}; syncAgain = true; } // the Sheet started a fresh tab (new columns): send everything again
+      kvSet("syncMap", syncMap);
+      if (j.resend) break;
+    }
+    syncInfo = { okAt: Date.now() }; kvSet("syncInfo", syncInfo);
+    if (manual) toast("Google Sheet is up to date");
+    return true;
+  } catch (e) {
+    console.warn("Google Sheet sync:", e);
+    syncInfo = { ...syncInfo, failAt: Date.now(), error: String(e.message || e).slice(0, 120) }; kvSet("syncInfo", syncInfo);
+    if (manual) toast("Couldn't reach the Google Sheet. It'll try again later.");
+    return false;
+  } finally {
+    syncBusy = false; renderSyncBits();
+    if (syncAgain) { syncAgain = false; setTimeout(() => syncNow(), 400); }
+  }
+}
+// after anything that changes hunts: look up missing weather first (so the row goes out complete), then sync
+async function refreshAuto() { await fillWeather(); syncNow(); }
+window.addEventListener("online", refreshAuto);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshAuto(); });
+
+function syncStatus() {
+  if (!syncUrl) return "";
+  if (syncBusy) return "Sending to the Google Sheet…";
+  const n = syncWaiting();
+  if (!n) return syncInfo.okAt ? `Google Sheet up to date · ${fmtWhen(syncInfo.okAt)}` : "Google Sheet connected";
+  return `${n} ${n === 1 ? "change" : "changes"} waiting for signal to reach the Google Sheet`;
+}
+function renderSyncBits() {
+  const el = $("#syncLine"); if (el) el.textContent = syncStatus();
+  const sl = $("#sheetStatus"); if (sl) sl.textContent = syncStatus();
+}
+async function connectSync(url, fromLand) {
+  if (!SYNC_RE.test(url)) return false;
+  if (url !== syncUrl) { syncMap = {}; kvSet("syncMap", syncMap); syncDeleted = []; kvSet("syncDeleted", []); } // a different Sheet gets every hunt
+  syncUrl = url; await kvSet("syncUrl", url); syncInfo = {}; kvSet("syncInfo", syncInfo);
+  syncStands = true; kvSet("syncStands", true);
+  if (!fromLand) toast("Connected to the Google Sheet");
+  renderList(); syncNow();
+  return true;
+}
+async function restoreFromSheet() {
+  if (!syncUrl) return;
+  if (navigator.onLine === false) return toast("Restoring needs signal");
+  let j;
+  try { const r = await fetch(syncUrl + "?action=all", { cache: "no-store" }); j = await r.json(); if (!j || !j.ok) throw new Error(j && j.error); }
+  catch (e) { console.error(e); return toast("Couldn't reach the Google Sheet"); }
+  if (!Array.isArray(j.hunts) || !j.hunts.length) return toast("The Google Sheet has no hunts yet");
+  try { await restoreBackup({ format: "buck-book-backup", v: 1, hunts: j.hunts, stands: Array.isArray(j.stands) ? j.stands : [], land: null }, "the Google Sheet"); }
+  catch (err) { console.error(err); toast(String(err.message || "").startsWith("!") ? err.message.slice(1) : "The Google Sheet's data couldn't be read"); }
 }
 
 /* ---------- Season tab ----------
@@ -1197,5 +1321,5 @@ if (!LAND && typeof window.BUCKBOOK_LAND_URL === "string") {
   try { const r = await fetch(window.BUCKBOOK_LAND_URL); if (!r.ok) throw new Error(r.status); await importLand(await r.json()); }
   catch (e) { console.error(e); toast("Couldn't load the land map. Use Load land map instead."); }
 }
-fillWeather();
+refreshAuto();
 })();

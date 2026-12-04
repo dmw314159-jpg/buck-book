@@ -47,7 +47,7 @@ button{-webkit-user-select:none;user-select:none;font-family:inherit}
 .view-list{padding:12px}
 
 /* ===== tabs ===== */
-.tabs{display:grid;grid-template-columns:repeat(4,1fr);background:var(--card);border-top:2px solid var(--line);padding:6px max(6px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 6px) max(6px,env(safe-area-inset-left,0px))}
+.tabs{display:grid;grid-template-columns:repeat(5,1fr);background:var(--card);border-top:2px solid var(--line);padding:6px max(6px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 6px) max(6px,env(safe-area-inset-left,0px))}
 .tab{border:0;background:none;font:700 .74rem var(--font-body);color:var(--ink-faint);display:grid;justify-items:center;gap:2px;padding:6px 0;cursor:pointer;border-radius:12px}
 .tab svg{width:24px;height:24px}
 .tab[aria-selected="true"]{color:var(--green-ink);background:var(--green-soft)}
@@ -314,3 +314,53 @@ textarea{font:600 16px var(--font-body);color:var(--ink);background:var(--card-2
 .gsbtns input{flex:1 1 160px;min-width:0;font:600 16px var(--font-body);color:var(--ink);background:var(--card);border:2px solid var(--line);border-radius:12px;padding:8px 10px;min-height:44px}
 .gslink{justify-self:start;border:0;background:none;color:var(--ink-faint);font:800 .74rem var(--font-body);text-decoration:underline;cursor:pointer;padding:6px 0;min-height:32px}
 .syncline{display:block;width:100%;text-align:left;border:0;background:none;color:var(--green-ink);font:800 .74rem var(--font-body);padding:0 2px 8px;margin-top:-4px;cursor:pointer}
+
+/* ===== Hit list (bucks you're after, with their trail cam pictures) ===== */
+.addbtn{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:12px}
+.addbtn svg{width:26px;height:26px}
+.tcard{background:var(--card);border:2px solid var(--line);border-radius:20px;overflow:hidden;margin-bottom:12px}
+.tphoto{display:block;position:relative;width:100%;aspect-ratio:16/10;border:0;padding:0;background:#22281f;cursor:pointer}
+.tphoto img{width:100%;height:100%;object-fit:cover;display:block}
+.tphoto .nopic{position:absolute;inset:0;display:grid;place-items:center;color:#cfd5c8;font:700 .9rem var(--font-body)}
+.pcount{position:absolute;right:8px;top:8px;background:rgba(15,20,16,.72);color:#fff;font:800 .74rem var(--font-body);border-radius:999px;padding:4px 9px;display:flex;gap:5px;align-items:center}
+.pcount svg{width:14px;height:14px}
+.tbody{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 12px 12px}
+.tname{border:0;background:none;padding:0;text-align:left;color:var(--ink);cursor:pointer;display:grid;gap:1px;min-width:0}
+.tname b{font:600 1.2rem/1.15 var(--font-display);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tname small{font:700 .74rem var(--font-body);color:var(--ink-soft)}
+.seen{display:grid;justify-items:center;gap:3px}
+.seen .sl{font:800 .64rem var(--font-body);color:var(--ink-faint);text-transform:uppercase;letter-spacing:.06em}
+.stp{display:grid;grid-template-columns:44px auto 44px;align-items:center;gap:6px}
+.stp .num{font:700 1.8rem/1 var(--font-display);min-width:1.4em;text-align:center}
+.stp .num.bump{animation:bump .25s ease-out}
+.back{border:0;background:none;color:var(--green-ink);font:800 .9rem var(--font-body);padding:4px 2px 8px;min-height:40px;cursor:pointer;display:flex;align-items:center;gap:4px}
+.back svg{width:18px;height:18px}
+.tpage .card{padding:12px}
+.tpage .clabel{padding:0}
+.gal{position:relative;border-radius:16px;overflow:hidden;background:#22281f}
+.hstrip{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+.hstrip::-webkit-scrollbar{display:none}
+.slide{flex:0 0 100%;scroll-snap-align:center;margin:0;position:relative;aspect-ratio:16/10;cursor:zoom-in;min-width:0}
+.slide img{width:100%;height:100%;object-fit:cover;display:block}
+.slide .main{position:absolute;left:8px;top:8px;background:var(--blaze);color:#fff;font:800 .68rem var(--font-body);border-radius:6px;padding:2px 7px}
+.gnav{position:absolute;top:50%;transform:translateY(-50%);width:40px;height:40px;border-radius:50%;border:0;background:rgba(15,20,16,.6);color:#fff;font:700 1.3rem/1 var(--font-display);cursor:pointer;display:grid;place-items:center;padding:0}
+.gnav.p{left:8px}.gnav.n{right:8px}
+.galrow{display:flex;justify-content:space-between;align-items:center;gap:8px;font:700 .8rem var(--font-body);color:var(--ink-soft)}
+.galrow .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.bigseen{display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:center}
+.bigseen .stp{grid-template-columns:54px auto 54px}
+.bigseen .tbtn{height:54px}
+.bigseen .num{font-size:2.6rem}
+.dates{display:flex;flex-wrap:wrap;gap:6px}
+.dates span{background:var(--card-2);border:2px solid var(--line);border-radius:999px;padding:3px 10px;font:700 .76rem var(--font-body);color:var(--ink-soft)}
+.hlf{display:grid;gap:4px;font:800 .7rem var(--font-body);color:var(--ink-faint);text-transform:uppercase;letter-spacing:.06em}
+.hlf input,.hlf textarea{font:600 16px var(--font-body);color:var(--ink);background:var(--card-2);border:2px solid var(--line);border-radius:12px;padding:10px 12px;width:100%;margin:0;min-height:46px;text-transform:none;letter-spacing:0}
+.hlf textarea{resize:none;min-height:78px}
+.thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:6px}
+.thumbs img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;display:block}
+.viewer{position:absolute;inset:0;z-index:25;background:#0b0e0b;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+.viewer img{width:100%;height:100%;object-fit:contain;min-height:0}
+.vtop{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top,0px) + 8px) 10px 8px;color:#fff;font:700 .85rem var(--font-body)}
+.vtop button,.vbot button{border:0;background:rgba(255,255,255,.14);color:#fff;border-radius:12px;min-height:44px;min-width:44px;font:700 1rem var(--font-display);cursor:pointer;padding:0 14px}
+.vbot button[disabled]{opacity:.35}
+.vbot{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px calc(env(safe-area-inset-bottom,0px) + 12px);color:#fff;font:700 .85rem var(--font-body)}

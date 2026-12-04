@@ -17,9 +17,17 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 let DB, MEM = null;
 try {
   DB = await new Promise((res, rej) => {
-    const r = indexedDB.open("buckbook", 1);
-    r.onupgradeneeded = () => { const d = r.result; d.createObjectStore("hunts", { keyPath: "id" }); d.createObjectStore("stands", { keyPath: "id" }); d.createObjectStore("kv"); };
-    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error("storage blocked"));
+    // Version 2 (2026-12-03) added "targets", the Hit list (bucks with their trail cam pictures). An upgrade only
+    // adds what's missing, so hunts saved under version 1 are never touched.
+    const r = indexedDB.open("buckbook", 2);
+    r.onupgradeneeded = () => {
+      const d = r.result, add = (n, o) => { if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, o); };
+      add("hunts", { keyPath: "id" }); add("stands", { keyPath: "id" }); add("kv"); add("targets", { keyPath: "id" });
+    };
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    // "blocked": an older copy of the app still holds version 1 open. It lets go on its own (onversionchange below),
+    // so wait a little before giving up and running from memory.
+    r.onblocked = () => setTimeout(() => rej(new Error("storage blocked")), 8000);
   });
   // If a newer version of the app (or a reset) needs the storage, let go of it instead of blocking it forever.
   DB.onversionchange = () => { DB.close(); toast("Buck Book was updated. Close and reopen it."); };
@@ -27,9 +35,10 @@ try {
   // Some browsers (private tabs, embedded viewers) refuse storage. Run from memory instead of stopping:
   // everything works, but nothing survives closing the page, and the app says so (see renderStatus).
   console.warn("no on-phone storage, running from memory:", e);
-  MEM = { hunts: new Map(), stands: new Map(), kv: new Map() };
+  MEM = { hunts: new Map(), stands: new Map(), kv: new Map(), targets: new Map() };
 }
-const clone = v => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+// structuredClone copies pictures (Blobs) too; the JSON fallback is only for very old browsers
+const clone = v => v === undefined ? undefined : typeof structuredClone === "function" ? structuredClone(v) : JSON.parse(JSON.stringify(v));
 function memStore(name) {
   const m = MEM[name], key = (v, k) => name === "kv" ? k : v.id;
   return { get: k => ({ result: clone(m.get(k)) }), getAll: () => ({ result: [...m.values()].map(clone) }),
@@ -171,6 +180,7 @@ function moonOf(ms) {
 /* ---------- load saved data ---------- */
 let hunts = await dbAll("hunts").catch(() => []);
 let stands = (await dbAll("stands").catch(() => [])).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+let targets = await dbAll("targets").catch(() => []); // the Hit list (see its section near the end)
 const standName = id => id === ON_FOOT.id ? ON_FOOT.name : (stands.find(s => s.id === id) || {}).name;
 
 /* ---------- the hunt being logged ("draft") ----------
@@ -191,6 +201,7 @@ let syncUrl = (await kvGet("syncUrl").catch(() => null)) || null; if (syncUrl &&
 let syncMap = (await kvGet("syncMap").catch(() => null)) || {};        // hunt id -> the version last sent (see syncSig)
 let syncDeleted = (await kvGet("syncDeleted").catch(() => null)) || []; // ids deleted here, still to be moved off the Sheet
 let syncStands = !!(await kvGet("syncStands").catch(() => null));       // the stand list changed since the last sync
+let syncTargets = !!(await kvGet("syncTargets").catch(() => null));     // the hit list changed since the last sync
 let syncInfo = (await kvGet("syncInfo").catch(() => null)) || {};       // { okAt, failAt, error }
 let draftT;
 function changed() {
@@ -269,56 +280,8 @@ function renderWx() {
   $("#wxAuto").innerHTML = auto + `<span><b>Moon:</b> ${m.name}, ${m.lit}% lit (worked out on the phone)</span>`;
 }
 
-/* harvest card on the Hunt screen */
-function renderHarvests() {
-  const list = draft.harvests || [];
-  $("#harvLine").textContent = list.length ? `${list.length} this sit` : "none this sit";
-  $("#harvList").innerHTML = list.map(hv => `<button type="button" class="harv" data-hid="${esc(hv.id)}"><b>${esc(harvestLine(hv))}</b>${hv.note ? `<span>${esc(hv.note)}</span>` : ""}<em>Edit</em></button>`).join("");
-  $("#harvBtnText").textContent = list.length ? "I got another one" : "I got one";
-}
-$("#harvBtn").addEventListener("click", () => openHarvest(null));
-$("#harvList").addEventListener("click", e => { const b = e.target.closest(".harv"); if (b) openHarvest(b.dataset.hid); });
-function openHarvest(hid) {
-  const old = hid ? (draft.harvests || []).find(x => x.id === hid) : null;
-  let a = old ? old.a : "buck";
-  const at = old && old.at ? old.at : Date.now(), t = new Date(at);
-  const sh = sheet(`<div class="sheet-head"><div class="grab"></div><h3>${old ? "Edit harvest" : "I got one"}</h3><div class="sub">Saved with this hunt when you tap Save hunt.</div></div>
-    <div class="sheet-body">
-      <div class="chips nopad" id="hvA">${ANIMALS.map(x => `<button type="button" class="chip" data-k="${x.k}" aria-pressed="${x.k === a}">${esc(x.t)}</button>`).join("")}</div>
-      <div class="hvgrid">
-        <label>Time<input type="time" id="hvTime" value="${pad(t.getHours())}:${pad(t.getMinutes())}"></label>
-        <label id="hvPtsBox">Points<input type="number" id="hvPts" inputmode="numeric" min="0" max="40" step="1" placeholder="e.g. 8" value="${old && old.points ? old.points : ""}"></label>
-        <label>Weight (lb)<input type="number" id="hvWt" inputmode="decimal" min="0" max="500" step="0.5" placeholder="optional" value="${old && old.weight ? old.weight : ""}"></label>
-      </div>
-      <label class="hvnote">Note<input type="text" id="hvNote" maxlength="200" placeholder="Shot distance, where it ran, beard length…" value="${esc(old ? old.note || "" : "")}"></label>
-    </div>
-    <div class="sheet-foot${old ? " three" : ""}">${old ? '<button type="button" class="btn del" data-a="rm">Remove</button>' : ""}<button type="button" class="btn btn-ghost" data-a="close">Cancel</button><button type="button" class="btn btn-save" data-a="save">${old ? "Save" : "Add harvest"}</button></div>`);
-  const pts = () => { sh.querySelector("#hvPtsBox").hidden = a !== "buck"; };
-  pts();
-  sh.addEventListener("click", async e => {
-    const c = e.target.closest("#hvA .chip");
-    if (c) { a = c.dataset.k; sh.querySelectorAll("#hvA .chip").forEach(x => x.setAttribute("aria-pressed", x === c)); pts(); return; }
-    const act = e.target.closest("[data-a]")?.dataset.a; if (!act) return;
-    if (act === "close") return closeSheet();
-    if (act === "rm") {
-      if (!(await ask("Remove this harvest from the hunt?", "Remove", true))) return;
-      draft.harvests = draft.harvests.filter(x => x.id !== hid); closeSheet(); changed(); renderHarvests(); return;
-    }
-    // the time box holds just a time: put it on the sit's day (or today, before the sit has started)
-    const [hh, mm] = (sh.querySelector("#hvTime").value || "").split(":").map(Number), day = new Date(draft.startedAt || Date.now());
-    const when = isFinite(hh) && isFinite(mm) ? new Date(day.getFullYear(), day.getMonth(), day.getDate(), hh, mm).getTime() : Date.now();
-    const p = Math.round(Number(sh.querySelector("#hvPts").value)), w = Number(sh.querySelector("#hvWt").value);
-    const hv = { id: old ? old.id : newId(), a, at: when };
-    if (a === "buck" && p > 0 && p <= 40) hv.points = p;
-    if (w > 0 && w <= 500) hv.weight = Math.round(w * 2) / 2;
-    const note = sh.querySelector("#hvNote").value.trim(); if (note) hv.note = note.slice(0, 200);
-    draft.harvests = old ? draft.harvests.map(x => x.id === hid ? hv : x) : [...(draft.harvests || []), hv];
-    const n = draft.harvests.filter(x => x.a === a).length;
-    if ((draft.counts[a] || 0) < n) draft.counts[a] = n; // an animal you took is one you saw
-    closeSheet(); changed(); renderHarvests(); renderCounters();
-    if (!old) toast("Harvest added. Tap Save hunt when you're done.");
-  });
-}
+/* Harvests: the "I got one" button was removed 2026-12-03 (Devin: a once-a-season event that got in the way).
+   Hunts saved with harvests keep them: they still show in History, on the map card, in backups and the Sheet. */
 $("#notes").addEventListener("input", e => { draft.notes = e.target.value; changed(); });
 
 /* ---------- wind compass tape ----------
@@ -448,7 +411,7 @@ function renderForm() {
   $("#notes").value = draft.notes || "";
   userTape = false; setTape(draft.windDir ?? 0); readTape();
   userTemp = false; setTemp(draft.tempF ?? TSTART); readTemp();
-  renderWx(); renderPinLine(); renderHarvests(); renderStatus();
+  renderWx(); renderPinLine(); renderStatus();
 }
 
 const HUNT_FIELDS = ["id", "standId", "standName", "startedAt", "counts", "windDir", "tempF", "sky", "wind", "precip", "behavior", "notes", "pins", "harvests", "moon", "wx", "createdAt", "updatedAt", "v"];
@@ -1006,7 +969,7 @@ function openBackup() {
         <p class="err" id="sheetErr" hidden></p></div>`;
   const sh = sheet(`<div class="sheet-head"><div class="grab"></div><h3>Backup</h3><div class="sub">${hunts.length} ${hunts.length === 1 ? "hunt" : "hunts"} on this phone · last backup file: ${lastBackup ? esc(fmtDay(lastBackup)) : "never"}</div></div>
     <div class="sheet-body">${gs}
-      <button type="button" class="bkopt" data-a="json"><b>Save a backup file</b><span>Every hunt, the stands and the land map in one file. Pick <b>Save to Files</b>, or send it to yourself. It shows where the stands are, so keep it private.</span></button>
+      <button type="button" class="bkopt" data-a="json"><b>Save a backup file</b><span>Every hunt, the stands, the land map and the hit list (names, notes and sightings, not the pictures) in one file. Pick <b>Save to Files</b>, or send it to yourself. It shows where the stands are, so keep it private.</span></button>
       <button type="button" class="bkopt" data-a="csv"><b>Spreadsheet (CSV)</b><span>One row per hunt, to open in Numbers or Excel. For reading only: it can't be restored from.</span></button>
       <button type="button" class="bkopt" data-a="restore"><b>Restore from a backup</b><span>Brings back hunts from a backup file. Nothing on this phone is deleted.</span></button>
     </div>
@@ -1032,8 +995,9 @@ function openBackup() {
 }
 // built straight from what's already in memory: an iPhone only opens the share sheet if nothing is awaited first
 async function backupJSON() {
-  if (!hunts.length && !LAND) return toast("Nothing to back up yet");
-  const o = { format: "buck-book-backup", v: 1, exportedAt: new Date().toISOString(), app: document.documentElement.dataset.version || "", hunts, stands, land: LAND, settings: { mapStyle } };
+  if (!hunts.length && !LAND && !targets.length) return toast("Nothing to back up yet");
+  // "targets" (the hit list, without its pictures) was added 2026-12-03; older apps simply ignore it, so v stays 1
+  const o = { format: "buck-book-backup", v: 1, exportedAt: new Date().toISOString(), app: document.documentElement.dataset.version || "", hunts, stands, targets: targetsOut(), land: LAND, settings: { mapStyle } };
   const file = new File([JSON.stringify(o)], `buck-book-backup-${localDay(Date.now())}.json`, { type: "application/json" });
   if (!(await shareFile(file, "Buck Book backup"))) return;
   lastBackup = Date.now(); kvSet("lastBackup", lastBackup); closeSheet(); renderList(); toast("Backup made");
@@ -1108,8 +1072,9 @@ async function restoreBackup(o, from) {
   if (o.v !== 1) throw new Error("!This backup needs a newer Buck Book. Open the app twice to update it, then try again.");
   if (!Array.isArray(o.hunts) || !Array.isArray(o.stands)) throw new Error("!The backup file is damaged");
   const inH = o.hunts.map(cleanHunt).filter(Boolean), inS = o.stands.map(cleanStand).filter(Boolean), land = !LAND && o.land ? cleanLand(o.land) : null;
+  const inT = (Array.isArray(o.targets) ? o.targets : []).map(cleanTarget).filter(Boolean);
   const when = num(Date.parse(o.exportedAt), 0, 1e14);
-  if (!(await ask(`${from ? "Restore from " + from : "Restore this backup" + (when ? " from " + fmtDay(when) : "")}? It holds ${inH.length} ${inH.length === 1 ? "hunt" : "hunts"} and ${inS.length} ${inS.length === 1 ? "stand" : "stands"}${land ? ", plus the land map" : ""}.\n\nNothing on this phone is deleted. Where a hunt is in both, the more recently edited one is kept.`, "Restore"))) return;
+  if (!(await ask(`${from ? "Restore from " + from : "Restore this backup" + (when ? " from " + fmtDay(when) : "")}? It holds ${inH.length} ${inH.length === 1 ? "hunt" : "hunts"} and ${inS.length} ${inS.length === 1 ? "stand" : "stands"}${inT.length ? `, ${plural(inT.length, "hit-list buck", "hit-list bucks")} (names, notes and sightings; add their pictures again from Photos)` : ""}${land ? ", plus the land map" : ""}.\n\nNothing on this phone is deleted. Where a hunt is in both, the more recently edited one is kept.`, "Restore"))) return;
   // stands: the same stand may already be here under another id (say, the land map was loaded fresh), so match by id, then land key, then name
   const idMap = {}; let order = stands.length ? Math.max(...stands.map(x => x.order ?? 0)) + 1 : 0;
   for (const s of inS) {
@@ -1126,13 +1091,23 @@ async function restoreBackup(o, from) {
     if (!(await put("hunts", h))) return;
     hunts = hunts.filter(x => x.id !== h.id); hunts.push(h); cur ? updated++ : added++;
   }
+  // hit list: the newer edit wins for name, notes and sightings; pictures already on this phone are always kept
+  let tAdded = 0;
+  for (const t of inT) {
+    const cur = targets.find(x => x.id === t.id);
+    if (cur && (cur.updatedAt || 0) >= t.updatedAt) continue;
+    const rec = cur ? { ...cur, name: t.name, note: t.note, seen: t.seen, updatedAt: t.updatedAt } : { ...t, photos: [] };
+    if (!(await put("targets", rec))) return;
+    targets = targets.filter(x => x.id !== t.id); targets.push(rec); if (!cur) tAdded++;
+  }
+  if (inT.length) markTargets();
   if (land) {
     LAND = land; await kvSet("land", LAND); view = { x: 0, y: 0, w: LAND.frame.w, h: LAND.frame.h };
     if (o.settings && (o.settings.mapStyle === "aerial" || o.settings.mapStyle === "cartoon")) { mapStyle = o.settings.mapStyle; kvSet("mapStyle", mapStyle); }
   }
   renderMap(); renderForm(); renderList(); showTab("list");
   markStands();
-  toast(`Restored · ${added} ${added === 1 ? "hunt" : "hunts"} added${updated ? `, ${updated} updated` : ""}${land ? " · land map loaded" : ""}`);
+  toast(`Restored · ${added} ${added === 1 ? "hunt" : "hunts"} added${updated ? `, ${updated} updated` : ""}${tAdded ? ` · ${plural(tAdded, "hit-list buck", "hit-list bucks")}` : ""}${land ? " · land map loaded" : ""}`);
   refreshAuto();
 }
 
@@ -1145,27 +1120,33 @@ async function restoreBackup(o, from) {
    The request is sent as plain text: that skips the browser's pre-check, which Apps Script can't answer. */
 const syncSig = h => `${h.updatedAt || 0}|${h.wx ? h.wx.fetchedAt || 1 : 0}`;
 const syncPending = () => hunts.filter(h => syncMap[h.id] !== syncSig(h));
-const syncWaiting = () => syncPending().length + syncDeleted.length;
+const syncWaiting = () => syncPending().length + syncDeleted.length + (syncTargets ? 1 : 0);
 function markStands() { if (!syncUrl) return; syncStands = true; kvSet("syncStands", true); }
+// The hit list (names, notes, sightings; never pictures) goes along with every sync, like the stands. A change
+// marks it so a sync runs; tMarks catches a change made while a sync is already on its way.
+let tMarks = 0;
+function markTargets() { tMarks++; if (!syncUrl) return; syncTargets = true; kvSet("syncTargets", true); }
 let syncBusy = false, syncAgain = false;
 async function syncNow(manual) {
   if (!syncUrl) return false;
   if (syncBusy) { syncAgain = true; return false; }
   if (navigator.onLine === false) { if (manual) toast("No signal right now. It'll sync when there is."); return false; }
-  const todo = syncPending(), dels = [...syncDeleted];
-  if (!todo.length && !dels.length && !syncStands && !manual) return true;
+  const todo = syncPending(), dels = [...syncDeleted], marks = tMarks;
+  if (!todo.length && !dels.length && !syncStands && !syncTargets && !manual) return true;
   syncBusy = true; renderSyncBits();
   try {
     for (let i = 0; i < Math.max(todo.length, 1); i += 40) { // 40 hunts per request keeps each one small
       const batch = todo.slice(i, i + 40), first = i === 0;
       const body = { format: "buck-book-sync", v: 1, app: document.documentElement.dataset.version || "", head: CSV_HEAD,
         hunts: batch.map(h => ({ id: h.id, row: huntRow(h), data: h })), deleted: first ? dels : [],
-        stands: first ? stands.map(s => ({ id: s.id, name: s.name, onMap: s.x != null, data: s })) : undefined };
+        stands: first ? stands.map(s => ({ id: s.id, name: s.name, onMap: s.x != null, data: s })) : undefined,
+        targets: first ? targetsOut() : undefined };
       const r = await fetch(syncUrl, { method: "POST", body: JSON.stringify(body), cache: "no-store" });
       const j = await r.json().catch(() => null);
       if (!j || !j.ok) throw new Error((j && j.error) || "the Sheet didn't answer");
       batch.forEach(h => { syncMap[h.id] = syncSig(h); });
       if (first) { syncDeleted = syncDeleted.filter(id => !dels.includes(id)); syncStands = false; kvSet("syncDeleted", syncDeleted); kvSet("syncStands", false); }
+      if (first && marks === tMarks) { syncTargets = false; kvSet("syncTargets", false); }
       if (j.resend) { syncMap = {}; syncAgain = true; } // the Sheet started a fresh tab (new columns): send everything again
       kvSet("syncMap", syncMap);
       if (j.resend) break;
@@ -1203,7 +1184,7 @@ async function connectSync(url, fromLand) {
   if (!SYNC_RE.test(url)) return false;
   if (url !== syncUrl) { syncMap = {}; kvSet("syncMap", syncMap); syncDeleted = []; kvSet("syncDeleted", []); } // a different Sheet gets every hunt
   syncUrl = url; await kvSet("syncUrl", url); syncInfo = {}; kvSet("syncInfo", syncInfo);
-  syncStands = true; kvSet("syncStands", true);
+  syncStands = true; kvSet("syncStands", true); syncTargets = true; kvSet("syncTargets", true);
   if (!fromLand) toast("Connected to the Google Sheet");
   renderList(); syncNow();
   return true;
@@ -1214,8 +1195,9 @@ async function restoreFromSheet() {
   let j;
   try { const r = await fetch(syncUrl + "?action=all", { cache: "no-store" }); j = await r.json(); if (!j || !j.ok) throw new Error(j && j.error); }
   catch (e) { console.error(e); return toast("Couldn't reach the Google Sheet"); }
-  if (!Array.isArray(j.hunts) || !j.hunts.length) return toast("The Google Sheet has no hunts yet");
-  try { await restoreBackup({ format: "buck-book-backup", v: 1, hunts: j.hunts, stands: Array.isArray(j.stands) ? j.stands : [], land: null }, "the Google Sheet"); }
+  const jt = Array.isArray(j.targets) ? j.targets : [];
+  if ((!Array.isArray(j.hunts) || !j.hunts.length) && !jt.length) return toast("The Google Sheet has no hunts yet");
+  try { await restoreBackup({ format: "buck-book-backup", v: 1, hunts: Array.isArray(j.hunts) ? j.hunts : [], stands: Array.isArray(j.stands) ? j.stands : [], targets: jt, land: null }, "the Google Sheet"); }
   catch (err) { console.error(err); toast(String(err.message || "").startsWith("!") ? err.message.slice(1) : "The Google Sheet's data couldn't be read"); }
 }
 
@@ -1246,10 +1228,10 @@ function renderSeason() {
   const picker = keys.length > 1 ? `<div class="scroller ssnpick">${keys.map(k => `<button type="button" class="chip" data-season="${k}" aria-pressed="${k === seasonPick}">${seasonName(k)}</button>`).join("")}</div>` : "";
   const tile = (n, t) => `<div class="tile"><b>${n}</b><span>${t}</span></div>`;
   let html = `<div class="listtop"><b>${seasonName(seasonPick)} season</b><small>1 Aug – 31 Jul</small></div>${picker}
-    <section class="card ssn"><div class="tiles">${tile(hs.length, hs.length === 1 ? "sit" : "sits")}${tile(sum("buck"), "bucks seen")}${tile(sum("doe"), "does seen")}${tile(sum("coyote"), "coyotes seen")}${tile(sum("turkey"), "turkeys seen")}${tile(harv.length, harv.length === 1 ? "harvest" : "harvests")}</div></section>`;
+    <section class="card ssn"><div class="tiles">${tile(hs.length, hs.length === 1 ? "sit" : "sits")}${tile(sum("buck"), "bucks seen")}${tile(sum("doe"), "does seen")}${tile(sum("coyote"), "coyotes seen")}${tile(sum("turkey"), "turkeys seen")}${tile(hs.length ? ((sum("buck") + sum("doe")) / hs.length).toFixed(1) : "–", "deer per sit")}</div></section>`;
   if (!hs.length) { v.innerHTML = html + `<div class="listempty">No hunts logged in the ${seasonName(seasonPick)} season yet. Every sit you save shows up here.</div>`; return; }
-  html += `<section class="card ssn"><div class="clabel">Harvests</div>${harv.length ? `<div class="harvs">${harv.map(x => `<button type="button" class="harv" data-id="${esc(x.h.id)}"><b>${esc(harvestLine(x))}</b><span>${esc(fmtDay(x.h.startedAt))} · ${esc(standName(x.h.standId) || x.h.standName)}</span>${x.note ? `<span>${esc(x.note)}</span>` : ""}</button>`).join("")}</div>`
-    : `<p class="hintline">None yet. Tap "I got one" on the Hunt screen when you do.</p>`}</section>`;
+  // harvests can no longer be added (button removed 2026-12-03); ones saved before still show here
+  if (harv.length) html += `<section class="card ssn"><div class="clabel">Harvests</div><div class="harvs">${harv.map(x => `<button type="button" class="harv" data-id="${esc(x.h.id)}"><b>${esc(harvestLine(x))}</b><span>${esc(fmtDay(x.h.startedAt))} · ${esc(standName(x.h.standId) || x.h.standName)}</span>${x.note ? `<span>${esc(x.note)}</span>` : ""}</button>`).join("")}</div></section>`;
   const best = [...hs].sort((a, b) => ((b.counts?.buck || 0) + (b.counts?.doe || 0)) - ((a.counts?.buck || 0) + (a.counts?.doe || 0)) || b.startedAt - a.startedAt)[0], bd = (best.counts?.buck || 0) + (best.counts?.doe || 0);
   if (bd) html += `<button type="button" class="hitem bestsit" data-id="${esc(best.id)}"><span class="r1"><b>Best sit: ${bd} deer</b><time>${esc(fmtDay(best.startedAt))}</time></span><span class="l2">${esc(standName(best.standId) || best.standName)} · ${esc(sitPart(best.startedAt))} · ${esc(sawLine(best.counts))}</span></button>`;
   html += barList("By stand", groupBy(hs, h => h.standId || h.standName, (k, h) => standName(h.standId) || h.standName || "Unknown").sort((a, b) => b.deer / b.sits - a.deer / a.sits));
@@ -1267,6 +1249,191 @@ $("#viewSeason").addEventListener("click", e => {
   const c = e.target.closest("[data-season]"); if (c) { seasonPick = +c.dataset.season; renderSeason(); return; }
   const b = e.target.closest("[data-id]"); if (!b) return; if (LAND) showHuntOnMap(b.dataset.id); else openHunt(b.dataset.id);
 });
+
+/* ---------- Hit list tab (Devin's design, 2026-12-03) ----------
+   The bucks the hunter is after. "Add target" picks trail cam pictures from the phone and names the buck; more
+   pictures can be added to him over time, and a counter keeps in-person sightings (each + keeps its date).
+   It stays separate from the Hunt screen's buck counter on purpose (Devin's call).
+   Storage: one "targets" record per buck, pictures inside it as Blobs, shrunk to 1600 px (about 0.3 MB each).
+   Backups and the Google Sheet get the names, notes and sightings only; the pictures stay on the phone (the
+   originals are in the phone's Photos too). Saved fields: id, name, note, cover, photos [{id, blob, taken, added}],
+   seen [times], createdAt, updatedAt, v. */
+const hitUrls = new Map(); // picture id -> a blob: address for <img>, made once
+const picSrc = p => { if (!hitUrls.has(p.id)) hitUrls.set(p.id, URL.createObjectURL(p.blob)); return hitUrls.get(p.id); };
+const hlDay = ms => new Date(ms).toLocaleDateString([], { month: "short", day: "numeric" });
+const hlWhen = ms => hlDay(ms) + " · " + fmtTime(ms);
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const byTaken = t => [...t.photos].sort((a, b) => b.taken - a.taken);
+const coverOf = t => t.photos.find(p => p.id === t.cover) || byTaken(t)[0];
+const lastPic = t => t.photos.reduce((m, p) => Math.max(m, p.taken || 0), 0);
+const lastSeen = t => t.seen.length ? Math.max(...t.seen) : 0;
+const ICON_CAM = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="3" y="6.5" width="18" height="13" rx="3"/><circle cx="12" cy="13" r="3.5"/><path d="M8.5 6.5 10 4h4l1.5 2.5"/></svg>';
+const ICON_ADD = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
+const ICON_BACK = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>';
+
+// When the picture was taken: the camera's own date stamp (EXIF DateTimeOriginal) if it has one, else the file date
+async function exifDate(file) {
+  try {
+    const b = new DataView(await file.slice(0, 196608).arrayBuffer());
+    if (b.getUint16(0) !== 0xFFD8) return null;
+    let o = 2;
+    while (o < b.byteLength - 10) {
+      const m = b.getUint16(o), len = b.getUint16(o + 2);
+      if (m === 0xFFE1 && b.getUint32(o + 4) === 0x45786966) {
+        const t = o + 10, le = b.getUint16(t) === 0x4949, g16 = p => b.getUint16(t + p, le), g32 = p => b.getUint32(t + p, le);
+        const tag = (ifd, id) => { const n = g16(ifd); for (let i = 0; i < n; i++) { const e = ifd + 2 + i * 12; if (g16(e) === id) return e; } return -1; };
+        const txt = e => { const c = g32(e + 4), off = g32(e + 8); let s = ""; for (let i = 0; i < c - 1; i++) s += String.fromCharCode(b.getUint8(t + off + i)); return s; };
+        const ifd0 = g32(4); let dt = null; const ex = tag(ifd0, 0x8769);
+        if (ex >= 0) { const d = tag(g32(ex + 8), 0x9003); if (d >= 0) dt = txt(d); }
+        if (!dt) { const d = tag(ifd0, 0x0132); if (d >= 0) dt = txt(d); }
+        const x = dt && dt.match(/(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d)/);
+        const ms = x ? new Date(+x[1], x[2] - 1, +x[3], +x[4], +x[5]).getTime() : NaN;
+        return ms > 0 && ms < Date.now() + 864e5 ? ms : null; // a trail cam with its clock unset can stamp nonsense
+      }
+      if ((m & 0xFF00) !== 0xFF00) break;
+      o += 2 + len;
+    }
+  } catch (_) {}
+  return null;
+}
+async function shrinkPic(file) {
+  const u = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = u; });
+    const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    return await new Promise(r => c.toBlob(r, "image/jpeg", .82));
+  } finally { URL.revokeObjectURL(u); }
+}
+async function readPics(files) {
+  const out = [];
+  for (const f of files) {
+    try { const taken = (await exifDate(f)) || f.lastModified || Date.now(); const blob = await shrinkPic(f); if (blob) out.push({ id: newId(), blob, taken, added: Date.now() }); }
+    catch (e) { console.warn("couldn't read a picture", e); }
+  }
+  return out;
+}
+async function saveTarget(t) {
+  t.updatedAt = Date.now();
+  if (!(await put("targets", t))) return false;
+  markTargets(); syncNow();
+  return true;
+}
+
+let hitOpen = null, hitSlide = 0, hitScroll = 0, hitPickFor = null;
+function renderHit() {
+  const v = $("#viewHit"), t = hitOpen && targets.find(x => x.id === hitOpen);
+  if (!t) { hitOpen = null; return renderHitList(v); }
+  const ph = byTaken(t), c = coverOf(t), seen = [...t.seen].sort((a, b) => b - a);
+  hitSlide = Math.min(hitSlide, Math.max(0, ph.length - 1));
+  v.innerHTML = `<div class="tpage"><button class="back" type="button" data-hl="back">${ICON_BACK}Hit list</button>
+    <section class="card"><div class="clabel"><span id="hlTitle"></span><small>${plural(ph.length, "picture", "pictures")}</small></div>
+      ${ph.length ? `<div class="gal"><div class="hstrip" id="hlStrip">${ph.map((p, i) => `<figure class="slide" data-i="${i}"><img src="${picSrc(p)}" alt="Trail cam picture ${i + 1}">${c && p.id === c.id && ph.length > 1 ? `<span class="main">Main picture</span>` : ""}</figure>`).join("")}</div>
+        ${ph.length > 1 ? `<button class="gnav p" type="button" data-hl="nav" data-d="-1" aria-label="Previous picture">‹</button><button class="gnav n" type="button" data-hl="nav" data-d="1" aria-label="Next picture">›</button>` : ""}</div>
+        <div class="galrow"><span id="hlCap"></span><span class="acts">${ph.length > 1 ? `<button class="linkbtn" type="button" data-hl="cover">Make main</button>` : ""}<button class="linkbtn" type="button" data-hl="rmpic">Remove</button></span></div>`
+      : `<p class="muted">No pictures of him yet.</p>`}
+      <button class="btn btn-save mini" type="button" data-hl="addpics">Add pictures</button></section>
+    <section class="card"><div class="clabel">Seen in person<small>${seen.length ? "last " + hlDay(seen[0]) : "not yet"}</small></div>
+      <div class="bigseen"><div class="stp"><button class="tbtn minus" type="button" data-hl="minus" aria-label="One less sighting" ${seen.length ? "" : "disabled"}>−</button><b class="num">${seen.length}</b><button class="tbtn plus" type="button" data-hl="plus" aria-label="Saw him in person">+</button></div>
+      <p class="muted">Tap + each time you lay eyes on him. Each tap keeps the date.</p></div>
+      ${seen.length ? `<div class="dates">${seen.map(s => `<span>${esc(hlDay(s))}</span>`).join("")}</div>` : ""}</section>
+    <section class="card"><label class="hlf">Name<input type="text" id="hlName" maxlength="40" autocomplete="off"></label>
+      <label class="hlf">Notes<textarea id="hlNote" maxlength="400" placeholder="Rack, body, where he travels…"></textarea></label></section>
+    <button class="btn del" type="button" data-hl="del" style="width:100%;margin-bottom:12px">Delete this target</button></div>`;
+  $("#hlTitle").textContent = t.name; $("#hlName").value = t.name; $("#hlNote").value = t.note || "";
+  const strip = $("#hlStrip");
+  if (strip) {
+    const cap = () => { if (!strip.isConnected) return; hitSlide =Math.max(0, Math.min(ph.length - 1, Math.round(strip.scrollLeft / (strip.clientWidth || 1)))); $("#hlCap").textContent = `${hitSlide + 1} of ${ph.length} · ${hlWhen(ph[hitSlide].taken)}`; };
+    strip.scrollLeft = hitSlide * strip.clientWidth; cap();
+    strip.addEventListener("scroll", () => requestAnimationFrame(cap), { passive: true });
+  }
+  let tm; const later = () => { clearTimeout(tm); tm = setTimeout(() => saveTarget(t), 600); };
+  $("#hlName").addEventListener("input", e => { t.name = e.target.value.trim().slice(0, 40) || "Unnamed buck"; $("#hlTitle").textContent = t.name; later(); });
+  $("#hlNote").addEventListener("input", e => { t.note = e.target.value.slice(0, 400); later(); });
+}
+function renderHitList(v) {
+  const list = [...targets].sort((a, b) => Math.max(lastPic(b), lastSeen(b), b.createdAt || 0) - Math.max(lastPic(a), lastSeen(a), a.createdAt || 0));
+  const seenAll = targets.reduce((n, t) => n + t.seen.length, 0);
+  v.innerHTML = `<div class="listtop"><b>Hit list</b><small>${plural(targets.length, "buck", "bucks")} · ${plural(seenAll, "sighting", "sightings")}</small></div>
+    <button class="btn btn-save addbtn" type="button" data-hl="add">${ICON_ADD}Add target</button>
+    ${list.length ? list.map(t => {
+      const c = coverOf(t), ls = lastSeen(t), lp = lastPic(t);
+      return `<article class="tcard" data-tid="${esc(t.id)}">
+        <button class="tphoto" type="button" data-hl="open">${c ? `<img src="${picSrc(c)}" alt="">` : `<span class="nopic">No pictures yet</span>`}<span class="pcount">${ICON_CAM}${t.photos.length}</span></button>
+        <div class="tbody"><button class="tname" type="button" data-hl="open"><b>${esc(t.name)}</b><small>${lp ? "Last pic " + esc(hlDay(lp)) : "No pictures yet"}${ls ? " · seen " + esc(hlDay(ls)) : ""}</small></button>
+        <div class="seen"><span class="sl">Seen in person</span><div class="stp"><button class="tbtn minus" type="button" data-hl="minus" aria-label="One less sighting of ${esc(t.name)}" ${t.seen.length ? "" : "disabled"}>−</button><b class="num">${t.seen.length}</b><button class="tbtn plus" type="button" data-hl="plus" aria-label="Saw ${esc(t.name)} in person">+</button></div></div></div>
+      </article>`;
+    }).join("") : `<div class="listempty"><b>No targets yet.</b><br>Tap Add target and pick a trail cam picture of a buck you're after.</div>`}`;
+}
+$("#viewHit").addEventListener("click", async e => {
+  const b = e.target.closest("[data-hl], figure.slide"); if (!b) return;
+  const card = b.closest(".tcard"), t = targets.find(x => x.id === (card ? card.dataset.tid : hitOpen)), a = b.dataset.hl, v = $("#viewHit");
+  if (a === "add" || a === "addpics") { hitPickFor = a === "add" ? "new" : t.id; $("#hitPick").value = ""; $("#hitPick").click(); return; }
+  if (!t) return;
+  if (a === "open") { hitScroll = v.scrollTop; hitOpen = t.id; hitSlide = 0; renderHit(); v.scrollTop = 0; }
+  else if (a === "back") { hitOpen = null; renderHit(); v.scrollTop = hitScroll; }
+  else if (a === "plus" || a === "minus") {
+    if (a === "plus") t.seen.push(Date.now()); else if (t.seen.length) { t.seen.sort((x, y) => x - y); t.seen.pop(); } else return;
+    if (!(await saveTarget(t))) return;
+    const top = v.scrollTop; renderHit(); v.scrollTop = top;
+    if (a === "plus") { const n = card ? v.querySelector(`[data-tid="${CSS.escape(t.id)}"] .num`) : v.querySelector(".bigseen .num"); n && n.classList.add("bump"); toast(`Seen ${t.name}: ${t.seen.length}`); }
+  }
+  else if (a === "nav") { const s = $("#hlStrip"); s.scrollTo({ left: s.scrollLeft + Number(b.dataset.d) * s.clientWidth, behavior: "smooth" }); }
+  else if (b.matches("figure.slide")) hitViewer(t, Number(b.dataset.i));
+  else if (a === "cover") { t.cover = byTaken(t)[hitSlide].id; await saveTarget(t); renderHit(); toast("Main picture set"); }
+  else if (a === "rmpic") {
+    const p = byTaken(t)[hitSlide]; if (!p) return;
+    if (!(await ask(t.photos.length === 1 ? "Remove his only picture? He stays on the hit list." : "Remove this picture?", "Remove", true))) return;
+    t.photos = t.photos.filter(x => x.id !== p.id); if (t.cover === p.id) delete t.cover;
+    if (await saveTarget(t)) { if (hitUrls.has(p.id)) { URL.revokeObjectURL(hitUrls.get(p.id)); hitUrls.delete(p.id); } renderHit(); }
+  }
+  else if (a === "del") {
+    if (!(await ask(`Delete ${t.name} and ${t.photos.length === 1 ? "his picture" : `all ${t.photos.length} pictures`}? This can't be undone.`, "Delete", true))) return;
+    if (!(await del("targets", t.id))) return;
+    targets = targets.filter(x => x.id !== t.id); t.photos.forEach(p => { if (hitUrls.has(p.id)) { URL.revokeObjectURL(hitUrls.get(p.id)); hitUrls.delete(p.id); } });
+    markTargets(); syncNow(); hitOpen = null; renderHit(); toast(`${t.name} deleted`);
+  }
+});
+$("#hitPick").addEventListener("change", async e => {
+  const files = [...(e.target.files || [])]; e.target.value = ""; if (!files.length) return;
+  toast(files.length === 1 ? "Reading the picture…" : `Reading ${files.length} pictures…`);
+  const ph = await readPics(files);
+  if (!ph.length) return toast("That didn't look like a picture");
+  if (hitPickFor === "new") return newTargetSheet(ph);
+  const t = targets.find(x => x.id === hitPickFor); if (!t) return;
+  t.photos.push(...ph);
+  if (await saveTarget(t)) { hitSlide = 0; renderHit(); toast(`${plural(ph.length, "picture", "pictures")} added to ${t.name}`); }
+  else t.photos = t.photos.filter(p => !ph.includes(p)); // storage full: don't show pictures that weren't kept
+});
+function newTargetSheet(ph) {
+  const n = targets.filter(t => /^Buck \d+$/.test(t.name)).length + 1;
+  const sh = sheet(`<div class="sheet-head"><div class="grab"></div><h3>New target</h3><div class="sub">${plural(ph.length, "picture", "pictures")} · taken ${esc(hlDay(Math.max(...ph.map(p => p.taken))))}</div></div>
+    <div class="sheet-body"><div class="thumbs">${ph.map(p => `<img src="${picSrc(p)}" alt="">`).join("")}</div>
+      <label class="hlf">Name him<input type="text" id="ntName" maxlength="40" autocomplete="off" value="Buck ${n}"></label>
+      <label class="hlf">Notes (optional)<textarea id="ntNote" maxlength="400" placeholder="Rack, body, where he travels…"></textarea></label></div>
+    <div class="sheet-foot"><button type="button" class="btn btn-ghost" data-a="close">Cancel</button><button type="button" class="btn btn-save" data-a="save">Add to hit list</button></div>`);
+  sh.addEventListener("click", async e => {
+    const act = e.target.closest("[data-a]")?.dataset.a; if (!act) return;
+    if (act === "close") return closeSheet();
+    const now = Date.now(), t = { id: newId(), name: sh.querySelector("#ntName").value.trim().slice(0, 40) || `Buck ${n}`, note: sh.querySelector("#ntNote").value.trim().slice(0, 400), photos: ph, seen: [], createdAt: now, updatedAt: now, v: 1 };
+    if (!(await saveTarget(t))) return;
+    targets.push(t); closeSheet(); hitOpen = null; renderHit(); $("#viewHit").scrollTop = 0; toast(`${t.name} is on the hit list`);
+  });
+}
+function hitViewer(t, i) {
+  const ph = byTaken(t), v = document.createElement("div"); v.className = "viewer"; v.setAttribute("role", "dialog");
+  const draw = () => { v.innerHTML = `<div class="vtop"><span></span><button type="button" data-v="x" aria-label="Close">✕</button></div><img src="${picSrc(ph[i])}" alt=""><div class="vbot"><button type="button" data-v="-1" ${i ? "" : "disabled"}>‹ Prev</button><span>${esc(hlWhen(ph[i].taken))}</span><button type="button" data-v="1" ${i < ph.length - 1 ? "" : "disabled"}>Next ›</button></div>`; v.querySelector(".vtop span").textContent = `${t.name} · ${i + 1} of ${ph.length}`; };
+  v.addEventListener("click", e => { const b = e.target.closest("[data-v]"); if (!b) return; if (b.dataset.v === "x") { v.remove(); hitSlide = i; renderHit(); return; } i = Math.max(0, Math.min(ph.length - 1, i + Number(b.dataset.v))); draw(); });
+  draw(); $("#screen").appendChild(v);
+}
+// for backups and the Google Sheet: everything but the pictures
+const targetsOut = () => targets.map(t => ({ id: t.id, name: t.name, note: t.note || "", seen: [...t.seen], createdAt: t.createdAt, updatedAt: t.updatedAt, photoCount: t.photos.length }));
+function cleanTarget(t) {
+  if (!t || typeof t.id !== "string" || !t.id || !str(t.name, 40).trim()) return null;
+  return { id: t.id.slice(0, 60), name: str(t.name, 40).trim(), note: str(t.note, 400), seen: (Array.isArray(t.seen) ? t.seen : []).filter(x => num(x, 0, 1e14) != null).slice(0, 2000),
+    createdAt: num(t.createdAt, 0, 1e14) || Date.now(), updatedAt: num(t.updatedAt, 0, 1e14) || 0, v: 1 };
+}
 
 /* ---------- sheets, toast, tabs ---------- */
 function sheet(html) {
@@ -1295,17 +1462,19 @@ let toastT;
 function toast(msg) { let t = $("#screen .toast"); if (t) t.remove(); t = document.createElement("div"); t.className = "toast"; t.textContent = msg; $("#screen").appendChild(t); clearTimeout(toastT); toastT = setTimeout(() => t.remove(), 2400); }
 function showTab(t) {
   if (t !== "map") pinMode = false; // leaving the map ends pin dropping
-  $("#viewMap").hidden = t !== "map"; $("#viewHunt").hidden = t !== "hunt"; $("#viewList").hidden = t !== "list"; $("#viewSeason").hidden = t !== "season";
-  $("#tabMap").setAttribute("aria-selected", t === "map"); $("#tabHunt").setAttribute("aria-selected", t === "hunt"); $("#tabList").setAttribute("aria-selected", t === "list"); $("#tabSeason").setAttribute("aria-selected", t === "season");
+  $("#viewMap").hidden = t !== "map"; $("#viewHunt").hidden = t !== "hunt"; $("#viewList").hidden = t !== "list"; $("#viewSeason").hidden = t !== "season"; $("#viewHit").hidden = t !== "hit";
+  $("#tabMap").setAttribute("aria-selected", t === "map"); $("#tabHunt").setAttribute("aria-selected", t === "hunt"); $("#tabList").setAttribute("aria-selected", t === "list"); $("#tabSeason").setAttribute("aria-selected", t === "season"); $("#tabHit").setAttribute("aria-selected", t === "hit");
   if (t === "map") { renderMarkers(); renderMapTop(); applyView(); }
-  if (t === "hunt") { const u = userTape, ut = userTemp; setTape(draft.windDir ?? 0); setTemp(draft.tempF ?? TSTART); userTape = u; userTemp = ut; renderCounters(); renderPinLine(); renderStands(); renderHarvests(); }
+  if (t === "hunt") { const u = userTape, ut = userTemp; setTape(draft.windDir ?? 0); setTemp(draft.tempF ?? TSTART); userTape = u; userTemp = ut; renderCounters(); renderPinLine(); renderStands(); }
   if (t === "list") renderList();
   if (t === "season") { renderSeason(); $("#viewSeason").scrollTo({ top: 0 }); }
+  if (t === "hit") { if (!hitOpen) hitScroll = 0; renderHit(); }
 }
 $("#tabMap").addEventListener("click", () => showTab("map"));
 $("#tabHunt").addEventListener("click", () => showTab("hunt"));
 $("#tabList").addEventListener("click", () => showTab("list"));
 $("#tabSeason").addEventListener("click", () => showTab("season"));
+$("#tabHit").addEventListener("click", () => { if (!$("#viewHit").hidden) hitOpen = null; showTab("hit"); });
 
 /* ---------- start ---------- */
 renderMap(); renderForm(); renderList();

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-version="2026.12.03-0843">
+<html lang="en" data-version="2026.12.03-2000">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -68,12 +68,6 @@
     </section>
 
     <section class="card">
-      <div class="clabel">Harvest <small id="harvLine">none this sit</small></div>
-      <div class="harvs" id="harvList"></div>
-      <button type="button" class="pinbtn harvbtn" id="harvBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z" fill="currentColor"/></svg><span id="harvBtnText">I got one</span></button>
-    </section>
-
-    <section class="card">
       <div class="clabel">Where they were <small id="pinLine">no pins yet</small></div>
       <button type="button" class="pinbtn" id="pinBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22c-4-5-7-8.5-7-12a7 7 0 0 1 14 0c0 3.5-3 7-7 12z" fill="currentColor"/><circle cx="12" cy="10" r="2.6" fill="#fff"/></svg><span id="pinBtnText">Drop pins on the map</span></button>
     </section>
@@ -88,9 +82,7 @@
         </div>
         <i class="tape-needle" aria-hidden="true"></i>
         </div>
-      </div>
-      <p class="hintline">Where the wind is coming <b>from</b>. Swipe the compass with your thumb.</p>
-    </section>
+      </div>    </section>
 
     <section class="card">
       <div class="clabel">Temperature <small id="tempTag" class="tag">not set</small></div>
@@ -102,9 +94,7 @@
         </div>
         <i class="tape-needle" aria-hidden="true"></i>
         </div>
-      </div>
-      <p class="hintline">Slide the numbers with your thumb: swipe left for warmer, right for colder. Tap it to keep 60°. Leave it alone and the temperature fills in on its own once the phone has signal.</p>
-    </section>
+      </div>    </section>
 
     <section class="card">
       <div class="clabel">Sky</div>
@@ -138,6 +128,8 @@
 
   <div class="view view-list" id="viewList" hidden></div>
   <div class="view view-list" id="viewSeason" hidden></div>
+  <div class="view view-list" id="viewHit" hidden></div>
+  <input type="file" id="hitPick" accept="image/*" multiple hidden>
   <input type="file" id="backupFile" accept="application/json,.json" hidden>
 
   <nav class="tabs" role="tablist">
@@ -145,6 +137,7 @@
     <button class="tab" role="tab" aria-selected="false" id="tabHunt" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="12" r="5.5" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg>Hunt</button>
     <button class="tab" role="tab" aria-selected="false" id="tabList" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>History</button>
     <button class="tab" role="tab" aria-selected="false" id="tabSeason" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14M9 5v14M13 5v14M17 5v14M3 16 20 8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>Season</button>
+    <button class="tab" role="tab" aria-selected="false" id="tabHit" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M12 21v-5M12 16c-3.5 0-5.5-2.5-6.5-6M12 16c3.5 0 5.5-2.5 6.5-6M5.5 10C4.8 7 5 5 6 3M5.5 10C4 9.5 3 8.3 2.5 6.5M18.5 10c.7-3 .5-5-.5-7M18.5 10c1.5-.5 2.5-1.7 3-3.5M8.6 13C8 10.5 8.4 8.5 9.4 7M15.4 13c.6-2.5.2-4.5-.8-6"/></svg>Hit list</button>
   </nav>
   <div class="boot" id="boot"><b>Buck Book</b><span>Opening your hunt log…</span></div>
 </div>

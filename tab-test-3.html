@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Tab bar test (2026-12-09). A throwaway page, not part of the app: add it to the Home Screen and try ways
+     to make the frame reach the bottom of the screen and where the tab bar can sit. Test 3: test 2 plus an app manifest and a theme color that changes while loading, both like Buck Book; otherwise the same head settings as
+     index.html (viewport-fit=cover, see-through status bar), so it behaves like the installed app. Red = the
+     part of the screen the frame doesn't cover. No data, no storage. -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Tab test 3">
+<meta name="theme-color" content="#2F5D3A">
+<link rel="manifest" href="tab-test-3.webmanifest">
+<script>
+// like Buck Book: the theme color changes while loading (natural look). "Theme color off" removes it instead.
+(function(){var m=document.querySelector('meta[name="theme-color"]');var off=false;try{off=localStorage.getItem("buckbook-tabtest3-tc")==="off";}catch(e){}if(m){if(off)m.remove();else m.setAttribute("content","#2F4034");}})();
+</script>
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<title>Tab test 3</title>
+<style>
+html,body{margin:0;height:100%;background:#D0021B;font:600 14px/1.35 -apple-system,system-ui,sans-serif;overscroll-behavior:none}
+#probe{position:fixed;left:-99px;top:0;width:1px;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px);visibility:hidden}
+.frame{position:fixed;left:0;right:0;top:0;background:#121813;color:#ECE8DF;overflow:hidden}
+.frame.f-inset{bottom:0}
+.frame.f-screen{height:var(--screen-h)}
+.frame.f-calc{height:calc(100% + env(safe-area-inset-top,0px))}
+.frame.f-lvh{height:100lvh}
+.frame.f-vh{height:100vh}
+.top{padding:calc(env(safe-area-inset-top,0px) + 8px) 14px 0}
+h1{font:700 22px/1.1 Georgia,serif;margin:0 0 6px}
+.nums{display:grid;grid-template-columns:auto 1fr;gap:1px 10px;font:600 12.5px/1.35 ui-monospace,Menlo,monospace;background:#1C241E;border-radius:12px;padding:8px 10px;margin-bottom:10px}
+.nums b{color:#E8C27A;font-weight:700}
+.grp{margin:0 0 10px}
+.grp > span{display:block;font:800 11px/1 sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#AEB8A9;margin-bottom:6px}
+.btns{display:flex;flex-wrap:wrap;gap:6px}
+.btns button{font:700 13px sans-serif;border:1px solid #3A463D;background:#1C241E;color:#ECE8DF;border-radius:999px;padding:8px 12px}
+.btns button[aria-pressed="true"]{background:#ECE8DF;color:#121813;border-color:#ECE8DF}
+.note{font-size:12px;color:#AEB8A9;margin:0}
+/* where the home bar (the swipe line) lives: the bottom safe area, measured from the frame's bottom */
+.homezone{position:absolute;left:0;right:0;bottom:0;height:env(safe-area-inset-bottom,0px);background:repeating-linear-gradient(135deg,rgba(232,194,122,.22) 0 6px,transparent 6px 12px);border-top:1px dashed #E8C27A}
+.homezone i{position:absolute;right:8px;top:-17px;font:700 10px sans-serif;font-style:normal;color:#E8C27A}
+/* the tab bar, a copy of the app's natural one */
+.tabs{position:absolute;left:12px;right:12px;display:grid;grid-template-columns:repeat(6,1fr);gap:4px;background:#1F2922;border-radius:24px;padding:6px;box-shadow:0 10px 26px rgba(0,0,0,.45)}
+.tab{display:grid;justify-items:center;gap:2px;padding:6px 0;border-radius:18px;color:#AEB8A9;font:700 11px sans-serif}
+.tab:last-child{background:rgba(245,242,236,.13);color:#F5F2EC}
+.tab i{width:22px;height:22px;border:2px solid currentColor;border-radius:6px;box-sizing:border-box}
+.p-today{bottom:calc(env(safe-area-inset-bottom,0px) + 8px)}
+.p-lower{bottom:max(6px,calc(env(safe-area-inset-bottom,0px) - 14px))}
+.p-lowest{bottom:4px}
+.tabs.p-flush{left:0;right:0;bottom:0;border-radius:0;padding:6px 6px calc(env(safe-area-inset-bottom,0px) + 4px);box-shadow:0 -1px 0 #2F3A31}
+</style>
+</head>
+<body>
+<div id="probe"></div>
+<div class="frame f-inset" id="frame">
+  <div class="top">
+    <h1>Tab bar test 3</h1><p class="note" style="margin:-2px 0 8px">Solid status bar, plus Buck Book's app manifest and theme color.</p>
+    <div class="nums" id="nums"></div>
+    <div class="grp"><span>1 · Frame size</span><div class="btns" data-g="f">
+      <button data-v="inset" aria-pressed="true">Today</button><button data-v="screen">Full screen</button><button data-v="calc">+ status bar</button><button data-v="lvh">100lvh</button><button data-v="vh">100vh</button>
+    </div></div>
+    <div class="grp"><span>2 · Tab bar spot</span><div class="btns" data-g="p">
+      <button data-v="today" aria-pressed="true">Today</button><button data-v="lower">Lower</button><button data-v="lowest">Lowest</button><button data-v="flush">Flush</button>
+    </div></div>
+    <div class="grp"><span>3 · Theme color</span><div class="btns" data-g="tc"><button data-v="on">On (like Buck Book)</button><button data-v="off">Off</button></div></div>
+    <p class="note">Red showing at the bottom = the frame stops short of the screen. Striped = the home bar's swipe zone.</p>
+  </div>
+  <div class="homezone"><i>home bar zone</i></div>
+  <nav class="tabs p-today" id="tabs"><div class="tab"><i></i>Map</div><div class="tab"><i></i>Hunt</div><div class="tab"><i></i>History</div><div class="tab"><i></i>Season</div><div class="tab"><i></i>Hit list</div><div class="tab"><i></i>Trophies</div></nav>
+</div>
+<script>
+const frame = document.getElementById("frame"), tabs = document.getElementById("tabs");
+function nums() {
+  const p = getComputedStyle(document.getElementById("probe")), r = frame.getBoundingClientRect();
+  document.documentElement.style.setProperty("--screen-h", screen.height + "px");
+  const rows = [
+    ["screen.height", screen.height], ["innerHeight", innerHeight], ["clientHeight", document.documentElement.clientHeight],
+    ["visualViewport", window.visualViewport ? Math.round(visualViewport.height) : "n/a"],
+    ["safe top", parseFloat(p.paddingTop)], ["safe bottom", parseFloat(p.paddingBottom)],
+    ["frame bottom", Math.round(r.bottom)], ["gap to screen", screen.height - Math.round(r.bottom)],
+    ["installed", (navigator.standalone || matchMedia("(display-mode: standalone)").matches) ? "yes" : "no (open from Home Screen)"]
+  ];
+  document.getElementById("nums").innerHTML = rows.map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join("");
+}
+document.querySelectorAll(".btns").forEach(g => g.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  g.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
+  if (g.dataset.g === "tc") { try { localStorage.setItem("buckbook-tabtest3-tc", b.dataset.v); } catch (_) {} location.reload(); return; }
+  if (g.dataset.g === "f") frame.className = "frame f-" + b.dataset.v;
+  else tabs.className = "tabs p-" + b.dataset.v;
+  requestAnimationFrame(nums);
+}));
+// show the theme color setting this page loaded with (it's applied in the head, before anything draws)
+{ let tc = "on"; try { if (localStorage.getItem("buckbook-tabtest3-tc") === "off") tc = "off"; } catch (_) {}
+  document.querySelectorAll('[data-g="tc"] button').forEach(x => x.setAttribute("aria-pressed", x.dataset.v === tc)); }
+addEventListener("resize", nums); nums(); setTimeout(nums, 300);
+</script>
+</body>
+</html>

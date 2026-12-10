@@ -17,12 +17,13 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 let DB, MEM = null;
 try {
   DB = await new Promise((res, rej) => {
-    // Version 2 (2026-12-03) added "targets", the Hit list (bucks with their trail cam pictures). An upgrade only
+    // Version 2 (2026-12-03) added "targets", the Hit list (bucks with their trail cam pictures); version 3 (2026-12-09)
+    // added "trophies", the Trophy room (framed trophy pictures). An upgrade only
     // adds what's missing, so hunts saved under version 1 are never touched.
-    const r = indexedDB.open("buckbook", 2);
+    const r = indexedDB.open("buckbook", 3);
     r.onupgradeneeded = () => {
       const d = r.result, add = (n, o) => { if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, o); };
-      add("hunts", { keyPath: "id" }); add("stands", { keyPath: "id" }); add("kv"); add("targets", { keyPath: "id" });
+      add("hunts", { keyPath: "id" }); add("stands", { keyPath: "id" }); add("kv"); add("targets", { keyPath: "id" }); add("trophies", { keyPath: "id" });
     };
     r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
     // "blocked": an older copy of the app still holds version 1 open. It lets go on its own (onversionchange below),
@@ -35,7 +36,7 @@ try {
   // Some browsers (private tabs, embedded viewers) refuse storage. Run from memory instead of stopping:
   // everything works, but nothing survives closing the page, and the app says so (see renderStatus).
   console.warn("no on-phone storage, running from memory:", e);
-  MEM = { hunts: new Map(), stands: new Map(), kv: new Map(), targets: new Map() };
+  MEM = { hunts: new Map(), stands: new Map(), kv: new Map(), targets: new Map(), trophies: new Map() };
 }
 // structuredClone copies pictures (Blobs) too; the JSON fallback is only for very old browsers
 const clone = v => v === undefined ? undefined : typeof structuredClone === "function" ? structuredClone(v) : JSON.parse(JSON.stringify(v));
@@ -162,6 +163,7 @@ function moonOf(ms) {
 let hunts = await dbAll("hunts").catch(() => []);
 let stands = (await dbAll("stands").catch(() => [])).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 let targets = await dbAll("targets").catch(() => []); // the Hit list (see its section near the end)
+let trophies = await dbAll("trophies").catch(() => []); // the Trophy room (see its section near the end)
 const standName = id => id === ON_FOOT.id ? ON_FOOT.name : (stands.find(s => s.id === id) || {}).name;
 
 /* ---------- the hunt being logged ("draft") ----------
@@ -1417,6 +1419,76 @@ function cleanTarget(t) {
     createdAt: num(t.createdAt, 0, 1e14) || Date.now(), updatedAt: num(t.updatedAt, 0, 1e14) || 0, v: 1 };
 }
 
+/* ---------- Trophy room tab (Devin's idea, 2026-12-09) ----------
+   A wall of framed trophy pictures on oak paneling. Each frame has a brass plaque engraved with a nickname and the
+   season. Tap a frame to see the picture full screen; Edit there changes the nickname, the season or the picture.
+   Storage: one "trophies" record per picture: id, name (the nickname, up to 30 letters), season (the year the season
+   starts, as seasonKey gives it), photo {id, blob, taken, added} (shrunk to 1600 px like the Hit list's pictures),
+   createdAt, updatedAt, v. The pictures stay on this phone only: trophies aren't in backups or the Google Sheet
+   (the originals are still in the phone's Photos). */
+let trophyPickFor = null, trophyKeep = null; // which trophy a picked picture is for ("new" or an id); typed edits kept across a picture change
+const trophySort = () => [...trophies].sort((a, b) => b.season - a.season || b.createdAt - a.createdAt);
+const dropUrl = p => { if (p && hitUrls.has(p.id)) { URL.revokeObjectURL(hitUrls.get(p.id)); hitUrls.delete(p.id); } };
+// the plaque: nickname in engraved script, season underneath. Long nicknames get smaller letters to stay on the brass.
+const plaque = (name, season) => `<span class="plaque"><span class="pl-name${name.length > 20 ? " long" : name.length > 13 ? " mid" : ""}">${esc(name)}</span><span class="pl-season">${esc(seasonName(season))} season</span></span>`;
+function renderTrophy() {
+  const v = $("#viewTrophy"), list = trophySort();
+  v.innerHTML = `<div class="trtop"><b>Trophy room</b>${list.length ? `<small>${plural(list.length, "trophy", "trophies")}</small>` : ""}</div>
+    <button type="button" class="tr-add" data-tr="add">${ICON_ADD}Add a trophy</button>
+    ${list.length ? list.map(t => `<figure class="trwall"><button type="button" class="tframe" data-tr="open" data-id="${esc(t.id)}" aria-label="${esc(t.name)}, ${esc(seasonName(t.season))} season. Open the picture."><span class="tmat"><img src="${picSrc(t.photo)}" alt=""></span><span class="trail">${plaque(t.name, t.season)}</span></button></figure>`).join("")
+    : `<figure class="trwall"><div class="tframe empty" aria-hidden="true"><span class="tmat">${animalBody("buck", "ghost")}</span><span class="trail">${plaque("Your first one", seasonKey(Date.now()))}</span></div><figcaption>Tap Add a trophy and pick a picture. It gets a frame and a brass plaque with its nickname and season.</figcaption></figure>`}`;
+}
+$("#viewTrophy").addEventListener("click", e => {
+  const b = e.target.closest("[data-tr]"); if (!b) return;
+  if (b.dataset.tr === "add") { trophyPickFor = "new"; trophyKeep = null; $("#trophyPick").value = ""; $("#trophyPick").click(); return; }
+  const t = trophies.find(x => x.id === b.dataset.id); if (t) trophyViewer(t);
+});
+$("#trophyPick").addEventListener("change", async e => {
+  const f = (e.target.files || [])[0]; e.target.value = ""; if (!f) return;
+  toast("Reading the picture…");
+  const [p] = await readPics([f]);
+  if (!p) return toast("That didn't look like a picture");
+  if (trophyPickFor === "new") return trophySheet(null, p);
+  const t = trophies.find(x => x.id === trophyPickFor); if (t) trophySheet(t, p);
+});
+function seasonOptions(sel) { let o = ""; for (let y = seasonKey(Date.now()); y >= 1950; y--) o += `<option value="${y}"${y === sel ? " selected" : ""}>${seasonName(y)}</option>`; return o; }
+// add (t = null) or edit a trophy; photo = a newly picked picture, if any
+function trophySheet(t, photo) {
+  const isNew = !t, ph = photo || t.photo, keep = !isNew && trophyKeep && trophyKeep.id === t.id ? trophyKeep : null; trophyKeep = null;
+  const name = keep ? keep.name : t ? t.name : "", season = keep ? keep.season : t ? t.season : seasonKey(ph.taken);
+  const sh = sheet(`<div class="sheet-head"><div class="grab"></div><h3>${isNew ? "New trophy" : "Edit trophy"}</h3><div class="sub">Picture taken ${esc(fmtDay(ph.taken))}${photo && !isNew ? " · new picture, not saved yet" : ""}</div></div>
+    <div class="sheet-body"><div class="trthumb"><img src="${picSrc(ph)}" alt=""></div>
+      ${isNew ? "" : `<button type="button" class="linkbtn trpic" data-a="photo">Change the picture</button>`}
+      <label class="hlf">Nickname for the plaque<input type="text" id="trName" maxlength="30" autocomplete="off" placeholder="The Swamp Buck" value="${esc(name)}"></label>
+      <label class="hlf">Season<select id="trSeason">${seasonOptions(season)}</select></label>
+      ${isNew ? "" : `<button type="button" class="btn del" data-a="del">Take it off the wall</button>`}</div>
+    <div class="sheet-foot"><button type="button" class="btn btn-ghost" data-a="close">Cancel</button><button type="button" class="btn btn-save" data-a="save">${isNew ? "Hang it" : "Save"}</button></div>`);
+  sh.addEventListener("click", async e => {
+    const a = e.target.closest("[data-a]")?.dataset.a; if (!a) return;
+    const nameNow = () => sh.querySelector("#trName").value.trim().slice(0, 30), seasonNow = () => Number(sh.querySelector("#trSeason").value);
+    if (a === "close") { if (photo && photo !== t?.photo) dropUrl(photo); return closeSheet(); }
+    if (a === "photo") { trophyKeep = { id: t.id, name: nameNow(), season: seasonNow() }; trophyPickFor = t.id; $("#trophyPick").value = ""; $("#trophyPick").click(); return; }
+    if (a === "del") {
+      if (!(await ask(`Take "${t.name}" off the wall? Its picture is deleted from Buck Book. The original stays in your Photos.`, "Delete", true))) return;
+      if (!(await del("trophies", t.id))) return;
+      trophies = trophies.filter(x => x.id !== t.id); dropUrl(t.photo); closeSheet(); renderTrophy(); toast("Trophy taken down"); return;
+    }
+    const nm = nameNow(); if (!nm) { sh.querySelector("#trName").focus(); return toast("Give it a nickname for the plaque"); }
+    const now = Date.now(), rec = { ...(t || { id: newId(), createdAt: now, v: 1 }), name: nm, season: seasonNow(), photo: ph, updatedAt: now };
+    if (!(await put("trophies", rec))) return;
+    if (t && t.photo.id !== ph.id) dropUrl(t.photo);
+    trophies = trophies.filter(x => x.id !== rec.id); trophies.push(rec); closeSheet(); renderTrophy();
+    toast(isNew ? `${nm} is on the wall` : "Trophy saved");
+    const el = $(`#viewTrophy [data-id="${CSS.escape(rec.id)}"]`); if (el) el.scrollIntoView({ block: "center" });
+  });
+}
+function trophyViewer(t) {
+  const v = document.createElement("div"); v.className = "viewer trviewer"; v.setAttribute("role", "dialog");
+  v.innerHTML = `<div class="vtop"><button type="button" data-v="edit">Edit</button><button type="button" data-v="x" aria-label="Close">✕</button></div><img src="${picSrc(t.photo)}" alt=""><div class="vbot">${plaque(t.name, t.season)}</div>`;
+  v.addEventListener("click", e => { const b = e.target.closest("[data-v]"); if (!b) return; v.remove(); if (b.dataset.v === "edit") trophySheet(t, null); });
+  $("#screen").appendChild(v);
+}
+
 /* ---------- sheets, toast, tabs ---------- */
 function sheet(html) {
   closeSheet();
@@ -1444,19 +1516,21 @@ let toastT;
 function toast(msg) { let t = $("#screen .toast"); if (t) t.remove(); t = document.createElement("div"); t.className = "toast"; t.textContent = msg; $("#screen").appendChild(t); clearTimeout(toastT); toastT = setTimeout(() => t.remove(), 2400); }
 function showTab(t) {
   if (t !== "map") pinMode = false; // leaving the map ends pin dropping
-  $("#viewMap").hidden = t !== "map"; $("#viewHunt").hidden = t !== "hunt"; $("#viewList").hidden = t !== "list"; $("#viewSeason").hidden = t !== "season"; $("#viewHit").hidden = t !== "hit";
-  $("#tabMap").setAttribute("aria-selected", t === "map"); $("#tabHunt").setAttribute("aria-selected", t === "hunt"); $("#tabList").setAttribute("aria-selected", t === "list"); $("#tabSeason").setAttribute("aria-selected", t === "season"); $("#tabHit").setAttribute("aria-selected", t === "hit");
+  $("#viewMap").hidden = t !== "map"; $("#viewHunt").hidden = t !== "hunt"; $("#viewList").hidden = t !== "list"; $("#viewSeason").hidden = t !== "season"; $("#viewHit").hidden = t !== "hit"; $("#viewTrophy").hidden = t !== "trophy";
+  $("#tabMap").setAttribute("aria-selected", t === "map"); $("#tabHunt").setAttribute("aria-selected", t === "hunt"); $("#tabList").setAttribute("aria-selected", t === "list"); $("#tabSeason").setAttribute("aria-selected", t === "season"); $("#tabHit").setAttribute("aria-selected", t === "hit"); $("#tabTrophy").setAttribute("aria-selected", t === "trophy");
   if (t === "map") { renderMarkers(); renderMapTop(); applyView(); }
   if (t === "hunt") { const u = userTape, ut = userTemp; setTape(draft.windDir ?? 0); setTemp(draft.tempF ?? TSTART); userTape = u; userTemp = ut; renderCounters(); renderPinLine(); renderStands(); }
   if (t === "list") renderList();
   if (t === "season") { renderSeason(); $("#viewSeason").scrollTo({ top: 0 }); }
   if (t === "hit") { if (!hitOpen) hitScroll = 0; renderHit(); }
+  if (t === "trophy") renderTrophy();
 }
 $("#tabMap").addEventListener("click", () => showTab("map"));
 $("#tabHunt").addEventListener("click", () => showTab("hunt"));
 $("#tabList").addEventListener("click", () => showTab("list"));
 $("#tabSeason").addEventListener("click", () => showTab("season"));
 $("#tabHit").addEventListener("click", () => { if (!$("#viewHit").hidden) hitOpen = null; showTab("hit"); });
+$("#tabTrophy").addEventListener("click", () => { if (!$("#viewTrophy").hidden) $("#viewTrophy").scrollTo({ top: 0, behavior: "smooth" }); showTab("trophy"); });
 
 /* ---------- start ---------- */
 renderMap(); renderForm(); renderList();

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-version="2026.12.09-1934">
+<html lang="en" data-version="2026.12.09-1957">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -18,7 +18,7 @@
 // the look: Modern natural (default) or Cartoon, picked under Look in the map's ... menu. Set before anything draws.
 (function(){var t="natural";try{if(localStorage.getItem("buckbook-theme")==="cartoon")t="cartoon";}catch(e){}document.documentElement.setAttribute("data-theme",t);if(t==="natural"){var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content","#2F4034");}})();
 </script>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700;800&family=Instrument+Serif&family=Manrope:wght@500;600;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700;800&family=Instrument+Serif&family=Pinyon+Script&family=Manrope:wght@500;600;700;800&display=swap">
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -133,7 +133,9 @@
   <div class="view view-list" id="viewList" hidden></div>
   <div class="view view-list" id="viewSeason" hidden></div>
   <div class="view view-list" id="viewHit" hidden></div>
+  <div class="view view-trophy" id="viewTrophy" hidden></div>
   <input type="file" id="hitPick" accept="image/*" multiple hidden>
+  <input type="file" id="trophyPick" accept="image/*" hidden>
   <input type="file" id="backupFile" accept="application/json,.json" hidden>
 
   <nav class="tabs" role="tablist">
@@ -142,6 +144,7 @@
     <button class="tab" role="tab" aria-selected="false" id="tabList" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>History</button>
     <button class="tab" role="tab" aria-selected="false" id="tabSeason" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14M9 5v14M13 5v14M17 5v14M3 16 20 8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>Season</button>
     <button class="tab" role="tab" aria-selected="false" id="tabHit" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M12 21v-5M12 16c-3.5 0-5.5-2.5-6.5-6M12 16c3.5 0 5.5-2.5 6.5-6M5.5 10C4.8 7 5 5 6 3M5.5 10C4 9.5 3 8.3 2.5 6.5M18.5 10c.7-3 .5-5-.5-7M18.5 10c1.5-.5 2.5-1.7 3-3.5M8.6 13C8 10.5 8.4 8.5 9.4 7M15.4 13c.6-2.5.2-4.5-.8-6"/></svg>Hit list</button>
+    <button class="tab" role="tab" aria-selected="false" id="tabTrophy" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3.5" y="3" width="17" height="18" rx="1.5"/><rect x="7" y="6.5" width="10" height="8"/><path d="M9.5 18h5" stroke-width="2.6" stroke-linecap="round"/></svg>Trophies</button>
   </nav>
   <div class="boot" id="boot"><b>Buck Book</b><span>Opening your hunt log…</span></div>
 </div>

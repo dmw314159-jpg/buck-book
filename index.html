@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-version="2026.12.03-2007">
+<html lang="en" data-version="2026.12.09-1934">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -14,7 +14,11 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700;800&display=swap">
+<script>
+// the look: Modern natural (default) or Cartoon, picked under Look in the map's ... menu. Set before anything draws.
+(function(){var t="natural";try{if(localStorage.getItem("buckbook-theme")==="cartoon")t="cartoon";}catch(e){}document.documentElement.setAttribute("data-theme",t);if(t==="natural"){var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content","#2F4034");}})();
+</script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700;800&family=Instrument+Serif&family=Manrope:wght@500;600;700;800&display=swap">
 <link rel="stylesheet" href="app.css">
 </head>
 <body>

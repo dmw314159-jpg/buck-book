@@ -88,7 +88,7 @@ button{-webkit-user-select:none;user-select:none;font-family:inherit}
 .counters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:0 10px}
 .ctr{background:var(--card-2);border:2px solid var(--line);border-radius:16px;padding:6px 4px 6px;display:grid;justify-items:center;gap:2px}
 .ctr.on{border-color:var(--gold);background:var(--gold-soft)}
-.ctr svg.ani{width:52px;height:44px}
+.ctr .ani{width:58px;height:58px;object-fit:contain;display:block;margin:-2px 0 -2px;-webkit-user-drag:none}
 .ctr .nm{font:700 .74rem var(--font-body);color:var(--ink-soft);line-height:1}
 .ctr .num{font:700 1.9rem/1 var(--font-display);min-width:1.5em;text-align:center}
 .ctr .num.bump{animation:bump .25s ease-out}
@@ -174,8 +174,6 @@ textarea{font:600 16px var(--font-body);color:var(--ink);background:var(--card-2
 .boot span{font-size:.95rem;opacity:.9;max-width:30ch}
 @media (min-width:761px){html,body{background:var(--bg)}}
 
-/* animal art */
-.a-ink{stroke:#1E2A3A;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
 
 /* ===== land map (home screen) ===== */
 .view-map{overflow:hidden;background:#3E7B4B}
@@ -216,7 +214,8 @@ textarea{font:600 16px var(--font-body);color:var(--ink);background:var(--card-2
 .pb-chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
 .pb-chips::-webkit-scrollbar{display:none}
 .pchip{min-height:40px;padding:6px 11px 6px 6px;font-size:.8rem;flex:0 0 auto}
-.pchip i{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;color:#fff;font:800 .72rem var(--font-body);font-style:normal;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.2)}
+.pchip i{width:30px;height:30px;border-radius:50%;display:block;overflow:hidden;font-style:normal;border:2px solid #fff;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.15)}
+.pchip i img{width:100%;height:100%;object-fit:cover;object-position:50% 30%;display:block}
 .pchip[aria-pressed="true"]{background:var(--blaze);border-color:var(--blaze)}
 .pinbar small{font:700 .72rem var(--font-body);color:var(--ink-soft)}
 .btn.mini{min-height:40px;padding:8px 14px;font-size:.9rem;border-radius:12px}
@@ -366,3 +365,201 @@ textarea{font:600 16px var(--font-body);color:var(--ink);background:var(--card-2
 .vtop button,.vbot button{border:0;background:rgba(255,255,255,.14);color:#fff;border-radius:12px;min-height:44px;min-width:44px;font:700 1rem var(--font-display);cursor:pointer;padding:0 14px}
 .vbot button[disabled]{opacity:.35}
 .vbot{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px calc(env(safe-area-inset-bottom,0px) + 12px);color:#fff;font:700 .85rem var(--font-body)}
+
+/* ===== Devin's animal pictures (2026-12-09), both looks =====
+   Heads on the counters, the pin buttons, History, the map card and the Season tiles; whole bodies on the empty screens. */
+.heads{display:inline-flex;flex:0 0 auto}
+.heads img{width:28px;height:28px;border-radius:50%;object-fit:cover;object-position:50% 32%;background:var(--card-2);border:2px solid var(--card);box-shadow:0 0 0 1px var(--line);margin-left:-8px}
+.heads img:first-child{margin-left:0}
+.hitem .saw,.mc-saw{display:flex;align-items:center;gap:7px;min-width:0}
+.tile.ani-tile{padding-top:4px}
+.tile .ani{width:40px;height:40px;object-fit:contain;display:block;margin-bottom:-2px}
+.tiles .tile{align-content:center}
+.listempty .anibody{display:block;width:min(190px,60%);height:auto;margin:0 auto 8px}
+.tphoto .nopic{grid-auto-flow:row;align-content:center;gap:4px}
+.anibody.ghost{width:42%;height:auto;opacity:.32;filter:grayscale(.6)}
+.lookrow{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.lookrow > span{font:600 1rem var(--font-display)}
+img.ani,.heads img,.pchip img,.anibody{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+
+/* =====================================================================================
+   MODERN NATURAL look (2026-12-09, the default), Bite Book's natural look carried over.
+   Everything below only applies when <html data-theme="natural">; with data-theme="cartoon" the rules above
+   are the whole look. Colors come from Devin's animal pictures: bone, spruce, moss, oak, walnut, with a
+   muted rust in place of blaze orange, soft layered shadows instead of the cartoon's hard ones, and a dark
+   version that follows the phone's setting like the cartoon one does.
+   Trap (from Bite Book): the html[data-theme] prefix adds weight, so a broad natural rule beats a narrower
+   cartoon one. Colors that differ between light and dark are tokens here, set in the two blocks just below.
+   ===================================================================================== */
+html[data-theme="natural"]{
+  --bar:#2F4034; --bar-ink:#F5F2EC; --bg:#F5F2EC; --card:#FFFFFF; --card-2:#F1EDE5; --line:#E3DDD1;
+  --ink:#1E2620; --ink-soft:#5C6459; --ink-faint:#71786B;
+  --green:#5E7353; --green-ink:#3A4D33; --green-soft:#E6ECDC;
+  --blaze:#A85A2C; --blaze-ink:#7E4220; --gold:#C4A27A; --gold-soft:#F3EADC;
+  --chip:#FFFFFF; --chip-line:#DED7C9; --chip-on:#2F4034; --chip-on-ink:#F5F2EC;
+  --tape:#FFFFFF; --tape-tick:#1E2620;
+  --tag-ink:#6B4D34; --rust-ink:#8A4520; --del-bg:#F6E7E0; --del-ink:#9A3B24; --tile:#F5F2EC;
+  --font-display:"Manrope",-apple-system,system-ui,"Segoe UI",sans-serif;
+  --font-body:"Manrope",-apple-system,system-ui,"Segoe UI",sans-serif;
+  --font-serif:"Instrument Serif",ui-serif,"New York",Georgia,serif;
+  --sh1:0 1px 2px rgba(30,38,32,.05),0 6px 18px rgba(30,38,32,.07);
+  --sh2:0 2px 4px rgba(30,38,32,.06),0 14px 32px rgba(30,38,32,.16);
+  --wood:repeating-linear-gradient(97deg,rgba(255,255,255,.07) 0 1px,transparent 1px 6px),repeating-linear-gradient(93deg,rgba(0,0,0,.06) 0 2px,transparent 2px 11px),linear-gradient(180deg,#8C6A4B,#6B4D34);
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  html[data-theme="natural"]{
+    --bar:#1A221C; --bar-ink:#ECE8DF; --bg:#121813; --card:#1C241E; --card-2:#232C25; --line:#2F3A31;
+    --ink:#ECE8DF; --ink-soft:#B3B8AC; --ink-faint:#8E9488;
+    --green:#7F9870; --green-ink:#B5C9A4; --green-soft:#26322A;
+    --blaze:#B8693A; --blaze-ink:#86461F; --gold:#B8956C; --gold-soft:#2E281F;
+    --chip:#232C25; --chip-line:#36423A; --chip-on:#A3B18A; --chip-on-ink:#141A15;
+    --tape:#1C241E; --tape-tick:#ECE8DF;
+    --tag-ink:#D9BE98; --rust-ink:#E2A174; --del-bg:#3A231C; --del-ink:#F0A890; --tile:#232C25;
+    --sh1:0 1px 2px rgba(0,0,0,.3),0 6px 18px rgba(0,0,0,.22);
+    --sh2:0 2px 4px rgba(0,0,0,.35),0 14px 32px rgba(0,0,0,.45);
+    color-scheme:dark;
+  }
+}
+html[data-theme="natural"] :focus-visible{outline-color:var(--gold)}
+html[data-theme="natural"] .brand b,
+html[data-theme="natural"] .listtop b,
+html[data-theme="natural"] .sheet-head h3,
+html[data-theme="natural"] .mc-t,
+html[data-theme="natural"] .me-card b,
+html[data-theme="natural"] .boot b,
+html[data-theme="natural"] .tname b,
+html[data-theme="natural"] .hitem b,
+html[data-theme="natural"] .tile b,
+html[data-theme="natural"] .ctr .num,
+html[data-theme="natural"] .stp .num,
+html[data-theme="natural"] .compass-read b{font-family:var(--font-serif);font-weight:400;letter-spacing:-.005em}
+/* app bar: spruce, the name in the serif */
+html[data-theme="natural"] .appbar{background:linear-gradient(180deg,#34473A,#2F4034);box-shadow:0 6px 18px rgba(30,38,32,.18);position:relative;z-index:2}
+html[data-theme="natural"] .brand b{font-size:1.75rem;line-height:1}
+html[data-theme="natural"] .brand small{font-weight:600;opacity:.8}
+html[data-theme="natural"] .savedpill,html[data-theme="natural"] .savedpill.draft{background:rgba(245,242,236,.14);color:#F5F2EC}
+html[data-theme="natural"] .savedpill .dot{background:#A3B18A}
+html[data-theme="natural"] .savedpill.draft .dot{background:#C4A27A}
+@media (prefers-color-scheme:dark){html[data-theme="natural"] .appbar{background:linear-gradient(180deg,#1E2820,#1A221C)}}
+/* tab bar: a dark floating pill */
+html[data-theme="natural"] .tabs{background:#1F2922;border-top:0;margin:6px 12px calc(env(safe-area-inset-bottom,0px) + 8px);border-radius:24px;padding:6px;gap:4px;box-shadow:0 10px 26px rgba(30,38,32,.32)}
+html[data-theme="natural"] .tab{color:#AEB8A9;border-radius:18px;font-weight:700}
+html[data-theme="natural"] .tab[aria-selected="true"]{color:#F5F2EC;background:rgba(245,242,236,.13)}
+@media (prefers-color-scheme:dark){html[data-theme="natural"] .tabs{background:#0D110E;box-shadow:0 10px 26px rgba(0,0,0,.5)}}
+/* cards, labels, chips */
+html[data-theme="natural"] .card{border:0;border-radius:22px;box-shadow:var(--sh1);padding:12px 0 14px}
+html[data-theme="natural"] .clabel{font:800 .95rem var(--font-body);letter-spacing:-.005em}
+html[data-theme="natural"] .clabel small{font-weight:700}
+html[data-theme="natural"] .clabel .tag{color:var(--tag-ink);background:var(--gold-soft);border-radius:999px;padding:1px 9px}
+html[data-theme="natural"] .clabel .tag.set{color:var(--green-ink);background:var(--green-soft)}
+html[data-theme="natural"] .linkbtn{background:var(--gold-soft);color:var(--tag-ink);border-radius:999px;padding:6px 12px}
+html[data-theme="natural"] .chip{border:1px solid var(--chip-line);font-weight:700;box-shadow:0 1px 2px rgba(30,38,32,.04)}
+html[data-theme="natural"] .chip[aria-pressed="true"]{border-color:var(--chip-on);background:var(--chip-on);color:var(--chip-on-ink)}
+html[data-theme="natural"] .chip.add{border:1.5px dashed var(--green);background:transparent;color:var(--green-ink)}
+html[data-theme="natural"] .chip.stand{font:700 .95rem var(--font-body)}
+html[data-theme="natural"] .chip.stand[aria-pressed="true"]{background:var(--wood);border-color:transparent;color:#FFF8EE;box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 6px 14px rgba(107,77,52,.3)}
+html[data-theme="natural"] .whenrow input,
+html[data-theme="natural"] textarea,
+html[data-theme="natural"] .sheet input[type=text],
+html[data-theme="natural"] .sheet input[type=number],
+html[data-theme="natural"] .sheet input[type=time],
+html[data-theme="natural"] .gsbtns input,
+html[data-theme="natural"] .hlf input,
+html[data-theme="natural"] .hlf textarea{border:1px solid var(--line);border-radius:14px}
+html[data-theme="natural"] .sublabel{font-weight:800;letter-spacing:.1em}
+/* counters: the head pictures on soft tiles */
+html[data-theme="natural"] .counters{gap:7px}
+html[data-theme="natural"] .ctr{border:1px solid transparent;background:var(--tile);border-radius:18px;padding:6px 5px 6px}
+html[data-theme="natural"] .ctr.on{border-color:var(--gold);background:var(--gold-soft);box-shadow:0 0 0 3px rgba(196,162,122,.16)}
+html[data-theme="natural"] .ctr .nm{font-weight:800;letter-spacing:.01em}
+html[data-theme="natural"] .ctr .num{font-size:2.3rem}
+html[data-theme="natural"] .tbtn{border-radius:13px;font-family:var(--font-body);font-weight:600}
+html[data-theme="natural"] .tbtn.minus{background:var(--chip-line)}
+html[data-theme="natural"] .tbtn.plus{background:var(--green);box-shadow:0 4px 10px rgba(94,115,83,.28)}
+html[data-theme="natural"] .tbtn.plus:active{transform:translateY(1px);box-shadow:0 2px 4px rgba(94,115,83,.28)}
+@keyframes bumpn{50%{transform:scale(1.25);color:var(--blaze)}}
+html[data-theme="natural"] .ctr .num.bump,html[data-theme="natural"] .stp .num.bump{animation-name:bumpn}
+/* wind and temperature strips */
+html[data-theme="natural"] .compass-read b{font-size:2.5rem;color:var(--blaze)}
+html[data-theme="natural"] .tape{border:1px solid var(--line);border-radius:18px;box-shadow:inset 0 1px 3px rgba(30,38,32,.05)}
+html[data-theme="natural"] .tape-strip .lb.cd{font:800 1.1rem/1 var(--font-body)}
+html[data-theme="natural"] .tape-needle{border-bottom-color:var(--blaze)}
+html[data-theme="natural"] .wxauto{border:1px dashed var(--line);border-radius:16px}
+/* buttons */
+html[data-theme="natural"] .btn{font:800 1.02rem var(--font-body);border-radius:18px}
+html[data-theme="natural"] .btn-save{background:var(--wood);color:#FFF8EE;box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 8px 20px rgba(107,77,52,.32)}
+html[data-theme="natural"] .btn-save:active{transform:translateY(1px);box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 4px 10px rgba(107,77,52,.32)}
+html[data-theme="natural"] .btn-ghost{border:1px solid var(--line);box-shadow:var(--sh1)}
+html[data-theme="natural"] .btn.del{background:var(--del-bg);color:var(--del-ink)}
+html[data-theme="natural"] .btn.mini{border-radius:13px}
+html[data-theme="natural"] .editbar{color:var(--tag-ink);border-radius:16px}
+/* History */
+html[data-theme="natural"] .listtop b{font-size:1.8rem;line-height:1.05}
+html[data-theme="natural"] .hitem{border:0;border-radius:20px;box-shadow:var(--sh1);padding:12px 14px}
+html[data-theme="natural"] .hitem b{font-size:1.3rem;line-height:1.1}
+html[data-theme="natural"] .hitem .saw{font-weight:800}
+html[data-theme="natural"] .bestsit{box-shadow:inset 3px 0 0 var(--gold),var(--sh1)}
+html[data-theme="natural"] .listempty{border:1px dashed var(--line);border-radius:22px;padding:20px 18px}
+html[data-theme="natural"] .htag{color:var(--tag-ink);border-radius:999px;padding:1px 9px}
+/* sheets and dialogs */
+html[data-theme="natural"] .scrim,html[data-theme="natural"] .askwrap{background:rgba(18,24,19,.42)}
+html[data-theme="natural"] .sheet{background:var(--bg);border-radius:28px 28px 0 0;box-shadow:0 -10px 40px rgba(0,0,0,.22)}
+html[data-theme="natural"] .sheet-head{border-bottom:1px solid var(--line)}
+html[data-theme="natural"] .sheet-head h3{font-size:1.75rem;line-height:1.1}
+html[data-theme="natural"] .sheet-foot{border-top:1px solid var(--line)}
+html[data-theme="natural"] .standed .x{background:var(--del-bg);color:var(--del-ink)}
+html[data-theme="natural"] .askbox{border:0;border-radius:24px;box-shadow:var(--sh2)}
+html[data-theme="natural"] .toast{background:#1F2922;color:#F5F2EC;box-shadow:var(--sh2)}
+html[data-theme="natural"] .boot{background:linear-gradient(180deg,#34473A,#2F4034)}
+html[data-theme="natural"] .boot b{font-size:3rem}
+html[data-theme="natural"] .lookrow > span{font-weight:800}
+/* the land map: the cartoon drawing comes inside the land file, so it's muted with a filter rather than redrawn */
+html[data-theme="natural"] .view-map{background:#33433A}
+html[data-theme="natural"] #mArt{filter:saturate(.72) sepia(.12) contrast(.97) brightness(.99)}
+html[data-theme="natural"] .sname-bg{fill:#FAF8F3;stroke:#2F4034;stroke-width:1.5}
+html[data-theme="natural"] .sname{font:700 12.5px var(--font-body);fill:#1E2620}
+html[data-theme="natural"] .mstand.on .sname-bg{fill:#A85A2C;stroke:#6B3A1C}
+html[data-theme="natural"] .mstand.on .sname{fill:#FFF8EE}
+html[data-theme="natural"] .mstand .ring{stroke:#E8D2A8}
+html[data-theme="natural"] .zbtn,html[data-theme="natural"] .scalebar,html[data-theme="natural"] .styleswitch{background:rgba(250,248,243,.86);-webkit-backdrop-filter:blur(14px) saturate(1.2);backdrop-filter:blur(14px) saturate(1.2);border:1px solid rgba(255,255,255,.75);box-shadow:0 1px 1px rgba(30,38,32,.04),0 8px 22px rgba(30,38,32,.14);color:#1E2620}
+html[data-theme="natural"] .zbtn{border-radius:14px;font-family:var(--font-body);font-weight:600}
+html[data-theme="natural"] .scalebar{border-radius:10px}
+html[data-theme="natural"] .styleswitch button{font-weight:800;color:#1E2620}
+html[data-theme="natural"] .styleswitch button[aria-pressed="true"]{background:#2F4034;color:#F5F2EC}
+html[data-theme="natural"] .maphint{background:rgba(31,41,34,.9);box-shadow:var(--sh2)}
+html[data-theme="natural"] .inprog{border:0;border-radius:20px;box-shadow:var(--sh2);padding:10px 10px 10px 14px}
+html[data-theme="natural"] .inprog b{color:var(--rust-ink);font-family:var(--font-body);font-weight:800}
+html[data-theme="natural"] .inprog em{background:var(--wood);color:#FFF8EE;border-radius:12px}
+html[data-theme="natural"] .pinbar,html[data-theme="natural"] .mapcard{border:0;border-radius:22px;box-shadow:var(--sh2)}
+html[data-theme="natural"] .pb-r1 b{font-family:var(--font-body);font-weight:800}
+html[data-theme="natural"] .pchip[aria-pressed="true"]{background:var(--chip-on);border-color:var(--chip-on);color:var(--chip-on-ink)}
+html[data-theme="natural"] .mc-t{font-size:1.5rem;line-height:1.1}
+html[data-theme="natural"] .mapcard .x{background:var(--card-2)}
+html[data-theme="natural"] .mapempty{background:var(--bg)}
+html[data-theme="natural"] .me-card{border:0;border-radius:24px;box-shadow:var(--sh2)}
+html[data-theme="natural"] .me-card b{font-size:1.7rem}
+html[data-theme="natural"] .pinbtn{border:1.5px dashed var(--blaze);color:var(--rust-ink);border-radius:16px;font:800 1rem var(--font-body)}
+html[data-theme="natural"] .pinbtn[disabled]{border-color:var(--line);color:var(--ink-faint)}
+/* harvests, backup, Sheet */
+html[data-theme="natural"] .harv{border:1px solid var(--gold);border-radius:16px}
+html[data-theme="natural"] .harv b{font-family:var(--font-body);font-weight:800}
+html[data-theme="natural"] .harv em,html[data-theme="natural"] .harvbtn{color:var(--tag-ink)}
+html[data-theme="natural"] .backupnag{border:1px solid var(--gold);border-radius:20px}
+html[data-theme="natural"] .backupnag b,html[data-theme="natural"] .bkopt > b,html[data-theme="natural"] .gsheet > b{font-family:var(--font-body);font-weight:800}
+html[data-theme="natural"] .bkopt,html[data-theme="natural"] .gsheet{border:1px solid var(--line);border-radius:18px}
+html[data-theme="natural"] .gsheet.on{border-color:var(--green)}
+/* Season */
+html[data-theme="natural"] .tile{border:0;background:var(--tile);border-radius:16px}
+html[data-theme="natural"] .tile b{font-size:2.05rem;line-height:1}
+html[data-theme="natural"] .tile span{font-weight:700}
+html[data-theme="natural"] .bar .bn{font-weight:700}
+html[data-theme="natural"] .bar .bv b{font:800 .95rem var(--font-body)}
+html[data-theme="natural"] .bar i{height:8px;background:var(--green);border-radius:0 4px 4px 0}
+/* Hit list */
+html[data-theme="natural"] .tcard{border:0;border-radius:22px;box-shadow:var(--sh1)}
+html[data-theme="natural"] .tphoto,html[data-theme="natural"] .gal{background:#26302A}
+html[data-theme="natural"] .tname b{font-size:1.5rem;line-height:1.05}
+html[data-theme="natural"] .dates span{border:1px solid var(--line)}
+html[data-theme="natural"] .slide .main{background:var(--blaze)}
+html[data-theme="natural"] .back{font-weight:800}

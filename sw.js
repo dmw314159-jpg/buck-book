@@ -4,11 +4,13 @@
    build, which makes the phone fetch the new files once and drop the old copy. The hunt log itself is
    not in here: it lives in the app's own storage (IndexedDB "buckbook") and an update never touches it.
    The cache names start with "buckbook-" so they never collide with Bite Book on the same website. */
-const VERSION = "2026.12.03-2007";
+const VERSION = "2026.12.09-1934";
 const CACHE = "buckbook-" + VERSION;
 const FILES = [
   "./", "index.html", "app.css", "app.js", "manifest.webmanifest",
-  "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png"
+  "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png",
+  // Devin's animal pictures (2026-12-09), used in both looks
+  ...["buck", "doe", "coyote", "turkey"].flatMap(a => ["animals/" + a + "-head.png", "animals/" + a + "-body.png"])
 ];
 const FONTS = "buckbook-fonts"; // Google Fonts, cached the first time they load so the look survives offline
 

@@ -97,38 +97,19 @@ const SKY_ART = {
 };
 const skyIcon = k => `<svg viewBox="0 0 20 20" aria-hidden="true">${SKY_ART[k] || ""}</svg>`;
 
-/* cartoon animal heads for the counters (52 x 44) */
-const DEER_HEAD = (fur, dy) => `<g transform="translate(0 ${dy})">
-  <ellipse cx="13" cy="13" rx="7.5" ry="4" transform="rotate(-28 13 13)" fill="${fur}" class="a-ink"/>
-  <ellipse cx="39" cy="13" rx="7.5" ry="4" transform="rotate(28 39 13)" fill="${fur}" class="a-ink"/>
-  <ellipse cx="13.5" cy="13" rx="4.5" ry="1.8" transform="rotate(-28 13.5 13)" fill="#F2D4B0"/>
-  <ellipse cx="38.5" cy="13" rx="4.5" ry="1.8" transform="rotate(28 38.5 13)" fill="#F2D4B0"/>
-  <path d="M26 7C35 7 37.5 16 35 24C33 30 30.5 35 26 35C21.5 35 19 30 17 24C14.5 16 17 7 26 7Z" fill="${fur}" class="a-ink"/>
-  <ellipse cx="26" cy="31" rx="5.2" ry="4.4" fill="#F4E6D2"/>
-  <ellipse cx="26" cy="32.4" rx="3" ry="2.1" fill="#1E2A3A"/>
-  <circle cx="21.2" cy="19" r="1.9" fill="#1E2A3A"/><circle cx="30.8" cy="19" r="1.9" fill="#1E2A3A"/>
-</g>`;
-const ANIMAL_ART = {
-  buck: `<g fill="none" stroke="#7A5230" stroke-width="2.6" stroke-linecap="round">
-    <path d="M21 12C18 7 15 4 9 3M15 6.5C14 3.5 15 1.5 16 1M11.5 3.6C10.5 2 10.6 1 11 .5"/>
-    <path d="M31 12C34 7 37 4 43 3M37 6.5C38 3.5 37 1.5 36 1M40.5 3.6C41.5 2 41.4 1 41 .5"/></g>${DEER_HEAD("#A86B3A", 8)}`,
-  doe: DEER_HEAD("#C68A55", 4),
-  coyote: `<path d="M14 21L11.5 4L23 13Z" fill="#8E7F6A" class="a-ink"/><path d="M38 21L40.5 4L29 13Z" fill="#8E7F6A" class="a-ink"/>
-    <path d="M15 17L13.5 8.5L19.5 13Z" fill="#E6D7C0"/><path d="M37 17L38.5 8.5L32.5 13Z" fill="#E6D7C0"/>
-    <path d="M26 10C35 10 40 16 39 22C38 28 31 32 28.5 40L23.5 40C21 32 14 28 13 22C12 16 17 10 26 10Z" fill="#A8977E" class="a-ink"/>
-    <path d="M26 25C30 25 31.5 31 28.5 40L23.5 40C20.5 31 22 25 26 25Z" fill="#EFE6D7"/>
-    <circle cx="26" cy="39" r="2.4" fill="#1E2A3A"/>
-    <ellipse cx="20.5" cy="20.5" rx="2.1" ry="1.3" transform="rotate(18 20.5 20.5)" fill="#1E2A3A"/><ellipse cx="31.5" cy="20.5" rx="2.1" ry="1.3" transform="rotate(-18 31.5 20.5)" fill="#1E2A3A"/>`,
-  turkey: `<path d="M5 37A21 21 0 0 1 47 37Z" fill="#6B4226" class="a-ink"/><path d="M9.5 37A16.5 16.5 0 0 1 42.5 37Z" fill="#D9A15A"/>
-    <path d="M13 37A13 13 0 0 1 39 37Z" fill="#6B4226"/>
-    <path d="M18 37a8 8 0 0 1 16 0Z" fill="#3B2A22" class="a-ink"/><ellipse cx="26" cy="33" rx="8.5" ry="8.5" fill="#3B2A22" class="a-ink"/>
-    <path d="M24.5 27C23.5 23 24 18 25.5 14.5L29 15.5C29 19 28 22.5 28 27Z" fill="#8FB0D9" class="a-ink"/>
-    <circle cx="27.5" cy="13.5" r="3.6" fill="#8FB0D9" class="a-ink"/>
-    <path d="M30.6 12.6L34 13.8L30.6 15Z" fill="#E3A72F"/><circle cx="28.2" cy="12.6" r=".95" fill="#1E2A3A"/>
-    <path d="M28.6 16C28.5 19.5 26.8 21.5 27.4 24C29.4 22.5 30 19.5 29.8 16.5Z" fill="#D9473A"/>
-    <path d="M26 34.5L24.6 41" stroke="#1E2A3A" stroke-width="1.6" stroke-linecap="round"/>`
-};
-const animalIcon = k => `<svg class="ani" viewBox="0 0 52 44" aria-hidden="true">${ANIMAL_ART[k]}</svg>`;
+/* the look (2026-12-09): Modern natural is the default, Cartoon is the switch (Look, in the map's ... menu).
+   index.html reads localStorage "buckbook-theme" and sets <html data-theme> before anything draws; switching
+   saves the choice and reloads, so every screen redraws in the new look. Nothing in the hunt log changes. */
+const THEME = document.documentElement.getAttribute("data-theme") === "cartoon" ? "cartoon" : "natural";
+function setTheme(t) { try { localStorage.setItem("buckbook-theme", t); } catch (_) { toast("This browser won't save the look"); return; } location.reload(); }
+
+/* Devin's animal pictures (2026-12-09): a head and a whole-body picture of each animal, cut from his two
+   generated sheets by Animal Art\make-animal-png.ps1. Both looks (Modern natural and Cartoon) use them.
+   Heads go on the counters, pin buttons, History and Season; the whole bodies fill the empty screens. */
+const animalIcon = k => `<img class="ani" src="animals/${k}-head.png" alt="" draggable="false">`;
+const animalBody = (k, cls = "") => `<img class="anibody${cls ? " " + cls : ""}" src="animals/${k}-body.png" alt="" draggable="false">`;
+// small round heads for each animal seen on a sit, in the counters' order (used beside "2 bucks · 1 doe")
+const sawHeads = counts => { const a = ANIMALS.filter(x => (counts?.[x.k] || 0) > 0); return a.length ? `<span class="heads" aria-hidden="true">${a.map(x => `<img src="animals/${x.k}-head.png" alt="">`).join("")}</span>` : ""; };
 
 /* ---------- small helpers ---------- */
 const pad = n => String(n).padStart(2, "0");
@@ -464,11 +445,11 @@ function renderList() {
   const due = !backupDue() ? "" : syncUrl
     ? `<div class="backupnag"><span><b>Not reaching the Google Sheet</b>${syncInfo.okAt ? "Nothing has reached it since " + esc(fmtDay(syncInfo.okAt)) : "Nothing has reached it yet"}. Open Buck Book somewhere with signal. If that doesn't fix it, tell Devin.</span><button type="button" class="btn btn-save mini" data-a="backup">Check</button></div>`
     : `<div class="backupnag"><span><b>${lastBackup ? "Time for a fresh backup" : "Back up your hunts"}</b>They're saved only on this phone. A backup file in Files keeps them safe if the phone is lost or cleared.</span><button type="button" class="btn btn-save mini" data-a="backup">Back up now</button></div>`;
-  if (!list.length) { v.innerHTML = top + `<div class="listempty">No hunts saved yet. Log your first sit on the Hunt tab.</div>`; return; }
+  if (!list.length) { v.innerHTML = top + `<div class="listempty">${animalBody("doe")}No hunts saved yet. Log your first sit on the Hunt tab.</div>`; return; }
   v.innerHTML = top + due + list.map(h => {
     const s = sawLine(h.counts || {}), hv = (h.harvests || []).length ? `<span class="htag">Harvest: ${esc(harvestsLine(h.harvests))}</span>` : "";
     return `<button type="button" class="hitem" data-id="${esc(h.id)}"><span class="r1"><b>${esc(standName(h.standId) || h.standName)}</b><time>${esc(fmtWhen(h.startedAt))}</time></span>
-      <span class="saw${s ? "" : " none"}">${esc(s || "Nothing seen")}</span>${hv}${huntLine2(h) ? `<span class="l2">${esc(huntLine2(h))}</span>` : ""}</button>`;
+      <span class="saw${s ? "" : " none"}">${sawHeads(h.counts)}<span>${esc(s || "Nothing seen")}</span></span>${hv}${huntLine2(h) ? `<span class="l2">${esc(huntLine2(h))}</span>` : ""}</button>`;
   }).join("");
 }
 $("#viewList").addEventListener("click", e => {
@@ -683,7 +664,7 @@ function renderMapTop() {
   if (!LAND || viewing) { top.innerHTML = ""; return; }
   if (pinMode) {
     top.innerHTML = `<div class="pinbar"><div class="pb-r1"><b>Tap where you saw them</b><button type="button" class="btn btn-save mini" data-a="done">Done</button></div>
-      <div class="pb-chips">${ANIMALS.map(a => `<button type="button" class="chip pchip" data-k="${a.k}" aria-pressed="${pinAnimal === a.k}"><i style="background:${PIN_STYLE[a.k].c}">${PIN_STYLE[a.k].t}</i>${a.t}</button>`).join("")}</div>
+      <div class="pb-chips">${ANIMALS.map(a => `<button type="button" class="chip pchip" data-k="${a.k}" aria-pressed="${pinAnimal === a.k}"><i style="border-color:${PIN_STYLE[a.k].c}"><img src="animals/${a.k}-head.png" alt=""></i>${a.t}</button>`).join("")}</div>
       <small>${esc(pinCountLine(draft.pins))} · tap a pin again to remove it</small></div>`;
     return;
   }
@@ -718,7 +699,7 @@ function showHuntOnMap(id) {
   const s = sawLine(h.counts || {}), l2 = huntLine2(h), card = $("#mapCard");
   card.innerHTML = `<button type="button" class="x" data-a="close" aria-label="Close">&times;</button>
     <b class="mc-t">${esc(standName(h.standId) || h.standName)}</b><span class="mc-when">${esc(fmtWhen(h.startedAt))} · ${esc(sitPart(h.startedAt))}</span>
-    <span class="mc-saw${s ? "" : " none"}">${esc(s || "Nothing seen")}</span>${(h.harvests || []).length ? `<span class="htag">Harvest: ${esc(harvestsLine(h.harvests))}</span>` : ""}${l2 ? `<span class="mc-l2">${esc(l2)}</span>` : ""}
+    <span class="mc-saw${s ? "" : " none"}">${sawHeads(h.counts)}<span>${esc(s || "Nothing seen")}</span></span>${(h.harvests || []).length ? `<span class="htag">Harvest: ${esc(harvestsLine(h.harvests))}</span>` : ""}${l2 ? `<span class="mc-l2">${esc(l2)}</span>` : ""}
     ${h.notes ? `<span class="mc-notes">${esc(h.notes)}</span>` : ""}<span class="mc-pins">${esc((h.pins || []).length ? pinCountLine(h.pins) : "No pins dropped on this hunt")}</span>
     <div class="mc-btns"><button type="button" class="btn del mini" data-a="del">Delete</button><button type="button" class="btn btn-save mini" data-a="edit">Edit</button></div>`;
   card.hidden = false;
@@ -880,9 +861,10 @@ async function importLand(o) {
 $("#mapMenu").addEventListener("click", () => {
   const n = stands.filter(s => s.x != null).length;
   const sh = sheet(`<div class="sheet-head"><div class="grab"></div><h3>Land map</h3><div class="sub">${esc(LAND.name)} · ${n} ${n === 1 ? "stand" : "stands"} on the map${LAND.builtAt ? " · made " + esc(LAND.builtAt) : ""}</div></div>
-    <div class="sheet-body">${LAND.aerial ? `<p class="muted">Photo view: ${esc(LAND.aerial.src || "aerial photo")} imagery, packed into the map file.</p>` : ""}<p class="muted">The map is stored on this phone only. A rough spot (rounded to about 10 km) is sent to look up each hunt's weather${syncUrl ? ", and your hunts are copied to Devin's Google Sheet" : ""}. When you're sent an updated map (new or moved stands), load it here. Your saved hunts aren't touched.</p></div>
+    <div class="sheet-body"><div class="lookrow"><span>Look</span><div class="chips nopad" role="group" aria-label="Look">${[["natural", "Modern"], ["cartoon", "Cartoon"]].map(([k, t]) => `<button type="button" class="chip" data-look="${k}" aria-pressed="${THEME === k}">${t}</button>`).join("")}</div></div>${LAND.aerial ? `<p class="muted">Photo view: ${esc(LAND.aerial.src || "aerial photo")} imagery, packed into the map file.</p>` : ""}<p class="muted">The map is stored on this phone only. A rough spot (rounded to about 10 km) is sent to look up each hunt's weather${syncUrl ? ", and your hunts are copied to Devin's Google Sheet" : ""}. When you're sent an updated map (new or moved stands), load it here. Your saved hunts aren't touched.</p></div>
     <div class="sheet-foot"><button type="button" class="btn btn-ghost" data-a="close">Close</button><button type="button" class="btn btn-save" data-a="replace">Load a new land map</button></div>`);
-  sh.addEventListener("click", e => { const a = e.target.closest("[data-a]")?.dataset.a; if (a === "close") closeSheet(); if (a === "replace") { closeSheet(); $("#landFile").click(); } });
+  sh.addEventListener("click", e => { const lk = e.target.closest("[data-look]")?.dataset.look; if (lk && lk !== THEME) return setTheme(lk);
+    const a = e.target.closest("[data-a]")?.dataset.a; if (a === "close") closeSheet(); if (a === "replace") { closeSheet(); $("#landFile").click(); } });
 });
 
 /* ---------- automatic weather (Open-Meteo) ----------
@@ -1226,10 +1208,10 @@ function renderSeason() {
   const hs = hunts.filter(h => seasonKey(h.startedAt) === seasonPick);
   const sum = k => hs.reduce((n, h) => n + (h.counts?.[k] || 0), 0), harv = hs.flatMap(h => (h.harvests || []).map(x => ({ ...x, h }))).sort((a, b) => a.at - b.at);
   const picker = keys.length > 1 ? `<div class="scroller ssnpick">${keys.map(k => `<button type="button" class="chip" data-season="${k}" aria-pressed="${k === seasonPick}">${seasonName(k)}</button>`).join("")}</div>` : "";
-  const tile = (n, t) => `<div class="tile"><b>${n}</b><span>${t}</span></div>`;
+  const tile = (n, t, k) => `<div class="tile${k ? " ani-tile" : ""}">${k ? animalIcon(k) : ""}<b>${n}</b><span>${t}</span></div>`;
   let html = `<div class="listtop"><b>${seasonName(seasonPick)} season</b><small>1 Aug – 31 Jul</small></div>${picker}
-    <section class="card ssn"><div class="tiles">${tile(hs.length, hs.length === 1 ? "sit" : "sits")}${tile(sum("buck"), "bucks seen")}${tile(sum("doe"), "does seen")}${tile(sum("coyote"), "coyotes seen")}${tile(sum("turkey"), "turkeys seen")}${tile(hs.length ? ((sum("buck") + sum("doe")) / hs.length).toFixed(1) : "–", "deer per sit")}</div></section>`;
-  if (!hs.length) { v.innerHTML = html + `<div class="listempty">No hunts logged in the ${seasonName(seasonPick)} season yet. Every sit you save shows up here.</div>`; return; }
+    <section class="card ssn"><div class="tiles">${tile(hs.length, hs.length === 1 ? "sit" : "sits")}${tile(sum("buck"), "bucks seen", "buck")}${tile(sum("doe"), "does seen", "doe")}${tile(sum("coyote"), "coyotes seen", "coyote")}${tile(sum("turkey"), "turkeys seen", "turkey")}${tile(hs.length ? ((sum("buck") + sum("doe")) / hs.length).toFixed(1) : "–", "deer per sit")}</div></section>`;
+  if (!hs.length) { v.innerHTML = html + `<div class="listempty">${animalBody("buck")}No hunts logged in the ${seasonName(seasonPick)} season yet. Every sit you save shows up here.</div>`; return; }
   // harvests can no longer be added (button removed 2026-12-03); ones saved before still show here
   if (harv.length) html += `<section class="card ssn"><div class="clabel">Harvests</div><div class="harvs">${harv.map(x => `<button type="button" class="harv" data-id="${esc(x.h.id)}"><b>${esc(harvestLine(x))}</b><span>${esc(fmtDay(x.h.startedAt))} · ${esc(standName(x.h.standId) || x.h.standName)}</span>${x.note ? `<span>${esc(x.note)}</span>` : ""}</button>`).join("")}</div></section>`;
   const best = [...hs].sort((a, b) => ((b.counts?.buck || 0) + (b.counts?.doe || 0)) - ((a.counts?.buck || 0) + (a.counts?.doe || 0)) || b.startedAt - a.startedAt)[0], bd = (best.counts?.buck || 0) + (best.counts?.doe || 0);
@@ -1360,11 +1342,11 @@ function renderHitList(v) {
     ${list.length ? list.map(t => {
       const c = coverOf(t), ls = lastSeen(t), lp = lastPic(t);
       return `<article class="tcard" data-tid="${esc(t.id)}">
-        <button class="tphoto" type="button" data-hl="open">${c ? `<img src="${picSrc(c)}" alt="">` : `<span class="nopic">No pictures yet</span>`}<span class="pcount">${ICON_CAM}${t.photos.length}</span></button>
+        <button class="tphoto" type="button" data-hl="open">${c ? `<img src="${picSrc(c)}" alt="">` : `<span class="nopic">${animalBody("buck", "ghost")}No pictures yet</span>`}<span class="pcount">${ICON_CAM}${t.photos.length}</span></button>
         <div class="tbody"><button class="tname" type="button" data-hl="open"><b>${esc(t.name)}</b><small>${lp ? "Last pic " + esc(hlDay(lp)) : "No pictures yet"}${ls ? " · seen " + esc(hlDay(ls)) : ""}</small></button>
         <div class="seen"><span class="sl">Seen in person</span><div class="stp"><button class="tbtn minus" type="button" data-hl="minus" aria-label="One less sighting of ${esc(t.name)}" ${t.seen.length ? "" : "disabled"}>−</button><b class="num">${t.seen.length}</b><button class="tbtn plus" type="button" data-hl="plus" aria-label="Saw ${esc(t.name)} in person">+</button></div></div></div>
       </article>`;
-    }).join("") : `<div class="listempty"><b>No targets yet.</b><br>Tap Add target and pick a trail cam picture of a buck you're after.</div>`}`;
+    }).join("") : `<div class="listempty">${animalBody("buck")}<b>No targets yet.</b><br>Tap Add target and pick a trail cam picture of a buck you're after.</div>`}`;
 }
 $("#viewHit").addEventListener("click", async e => {
   const b = e.target.closest("[data-hl], figure.slide"); if (!b) return;

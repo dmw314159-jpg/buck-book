@@ -4,7 +4,7 @@
    build, which makes the phone fetch the new files once and drop the old copy. The hunt log itself is
    not in here: it lives in the app's own storage (IndexedDB "buckbook") and an update never touches it.
    The cache names start with "buckbook-" so they never collide with Bite Book on the same website. */
-const VERSION = "2026.12.09-1957";
+const VERSION = "2026.12.09-2142";
 const CACHE = "buckbook-" + VERSION;
 const FILES = [
   "./", "index.html", "app.css", "app.js", "manifest.webmanifest",
